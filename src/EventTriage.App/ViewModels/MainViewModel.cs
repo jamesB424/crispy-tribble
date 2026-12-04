@@ -1,0 +1,295 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using EventTriage.App.Services;
+using EventTriage.Collection;
+using EventTriage.Core.Analysis;
+using EventTriage.Core.Export;
+using EventTriage.Core.Models;
+using EventTriage.Core.Rules;
+
+namespace EventTriage.App.ViewModels;
+
+public sealed partial class MainViewModel : ObservableObject
+{
+    private readonly IEventCollector _collector;
+    private readonly IUiServices _ui;
+    private readonly string _rulesPath;
+    private TriageAnalyzer _analyzer = null!;
+    private Dictionary<TriageEvent, EventViewModel> _eventVms = new();
+
+    public MainViewModel(IEventCollector collector, IUiServices ui, string rulesPath, StartupOptions options)
+    {
+        _collector = collector;
+        _ui = ui;
+        _rulesPath = rulesPath;
+        IsElevated = ElevationService.IsElevated();
+        ComputerName = options.ComputerName ?? "";
+        SelectedWindow = options.Window;
+        LoadRules();
+    }
+
+    public IReadOnlyList<TimeWindow> TimeWindows => TimeWindow.All;
+
+    public bool IsElevated { get; }
+    public string ElevationText => IsElevated ? "Running as administrator" : "Standard user";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRemote), nameof(ShowSecurityBanner))]
+    private string _computerName = "";
+
+    [ObservableProperty]
+    private TimeWindow _selectedWindow = TimeWindow.OneDay;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ReloadRulesCommand))]
+    private bool _isBusy;
+
+    [ObservableProperty]
+    private string _progressText = "Ready.";
+
+    [ObservableProperty]
+    private double _progressPercent;
+
+    [ObservableProperty]
+    private string? _errorMessage;
+
+    [ObservableProperty]
+    private string? _rulesWarning;
+
+    [ObservableProperty]
+    private string? _logWarning;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasResult))]
+    private TriageResult? _result;
+
+    [ObservableProperty]
+    private ObservableCollection<CategoryTileViewModel> _tiles = [];
+
+    [ObservableProperty]
+    private ObservableCollection<GroupViewModel> _groups = [];
+
+    [ObservableProperty]
+    private EventViewModel? _selectedEvent;
+
+    [ObservableProperty]
+    private string _topIssuesLine = "Not scanned yet.";
+
+    [ObservableProperty]
+    private StatusColor _overallStatus = StatusColor.Green;
+
+    [ObservableProperty]
+    private string _statusText = "";
+
+    [ObservableProperty]
+    private bool _isFiltered;
+
+    [ObservableProperty]
+    private string? _emptyMessage = "Scanning starts automatically. Press Scan (F5) to run again.";
+
+    public bool HasResult => Result is not null;
+
+    /// <summary>Security is skipped locally without elevation; remote access depends on rights on that machine.</summary>
+    public bool IsRemote => CollectionRequest.IsRemoteName(ComputerName);
+
+    public bool ShowSecurityBanner => !IsElevated && !IsRemote;
+
+    public string RulesPath => _rulesPath;
+
+    private void LoadRules()
+    {
+        var set = RuleSetLoader.LoadOrDefault(_rulesPath, out var warning);
+        RulesWarning = warning;
+        _analyzer = new TriageAnalyzer(new RuleEngine(set));
+    }
+
+    [RelayCommand(IncludeCancelCommand = true)]
+    private async Task ScanAsync(CancellationToken ct)
+    {
+        IsBusy = true;
+        ErrorMessage = null;
+        LogWarning = null;
+        ProgressPercent = 0;
+        ProgressText = "Starting scan...";
+
+        var computer = string.IsNullOrWhiteSpace(ComputerName) ? null : ComputerName.Trim();
+        var window = SelectedWindow;
+        var request = new CollectionRequest
+        {
+            Window = window,
+            Engine = _analyzer.Engine,
+            ComputerName = computer,
+        };
+        request = request with
+        {
+            IncludeSecurity = request.IsRemote || IsElevated,
+            SecuritySkipReason = "not running as administrator",
+        };
+
+        var progress = new Progress<CollectionProgress>(p =>
+        {
+            ProgressText = p.Message;
+            ProgressPercent = p.Percent;
+        });
+
+        try
+        {
+            var machineTask = Task.Run(() => request.IsRemote
+                ? MachineInfoProvider.GetRemote(computer!)
+                : MachineInfoProvider.GetLocal(), ct);
+
+            var collected = await _collector.CollectAsync(request, progress, ct);
+            var machine = await machineTask;
+            ProgressText = "Analysing...";
+            var analyzer = _analyzer;
+            var result = await Task.Run(() => analyzer.Analyze(collected.Events, machine, window, DateTime.Now, IsElevated, collected.LogStatuses), ct);
+            ApplyResult(result);
+            ProgressText = $"Scan finished at {DateTime.Now:HH:mm:ss}.";
+        }
+        catch (OperationCanceledException)
+        {
+            ProgressText = "Scan cancelled.";
+        }
+        catch (RemoteConnectionException ex)
+        {
+            ErrorMessage = ex.Message;
+            ProgressText = "Scan failed.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Scan failed: {ex.Message}";
+            ProgressText = "Scan failed.";
+        }
+        finally
+        {
+            IsBusy = false;
+            ProgressPercent = 0;
+        }
+    }
+
+    private void ApplyResult(TriageResult result)
+    {
+        Result = result;
+        _eventVms = result.Events.ToDictionary(e => e, e => new EventViewModel(e)); // TriageEvent uses reference equality
+        Tiles = new ObservableCollection<CategoryTileViewModel>(result.Categories.Select(c => new CategoryTileViewModel(c)));
+        TopIssuesLine = result.TopIssuesLine;
+        OverallStatus = result.OverallStatus;
+        SelectedEvent = null;
+
+        var problems = result.LogStatuses
+            // A skipped local Security log already has its own banner with the restart button.
+            .Where(s => s.Outcome != LogOutcome.Success && !(s.LogName == "Security" && s.Outcome == LogOutcome.Skipped))
+            .Select(s => $"{s.LogName} log {TicketSummaryBuilder.Describe(s)}.")
+            .Concat(result.LogStatuses.Where(s => s.Outcome == LogOutcome.Success && s.Message is not null)
+                .Select(s => $"{s.LogName} log: {s.Message}."))
+            .ToList();
+        LogWarning = problems.Count > 0 ? string.Join(" ", problems) : null;
+
+        ApplyFilter();
+    }
+
+    /// <summary>Rebuilds the visible groups from the current filters, keeping expanded groups expanded.</summary>
+    private void ApplyFilter()
+    {
+        if (Result is null) return;
+
+        var expanded = Groups.Where(g => g.IsExpanded).Select(g => g.Source).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var categories = Tiles.Where(t => t.IsSelected).Select(t => t.Category).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var predicate = BuildPredicate(categories);
+        IsFiltered = predicate is not null;
+
+        var list = new List<GroupViewModel>();
+        foreach (var g in Result.Groups)
+        {
+            var events = g.Events.Select(e => _eventVms[e]);
+            if (predicate is not null) events = events.Where(predicate);
+            var visible = events.ToList();
+            if (visible.Count == 0) continue;
+
+            list.Add(new GroupViewModel(g, visible, OnEventSelected)
+            {
+                IsExpanded = expanded.Contains(g.Source) || (IsFiltered && visible.Count <= 50),
+            });
+        }
+
+        Groups = new ObservableCollection<GroupViewModel>(list);
+        EmptyMessage = list.Count > 0 ? null
+            : IsFiltered ? "No events match the current filter."
+            : "No Critical or Error events in this time window. Nice.";
+        var shown = list.Sum(g => g.VisibleCount);
+        StatusText = $"{shown:N0} of {Result.Events.Count:N0} events in {list.Count} source(s) · {Result.FlaggedCount:N0} flagged · " +
+                     $"{Result.Machine.ComputerName} · {Result.Window.Label} · collected {Format.Timestamp(Result.CollectedAt)}";
+    }
+
+    /// <summary>Null when no filter is active.</summary>
+    private Func<EventViewModel, bool>? BuildPredicate(HashSet<string> categories)
+    {
+        if (categories.Count == 0) return null;
+        return e => e.Category is not null && categories.Contains(e.Category);
+    }
+
+    private void OnEventSelected(EventViewModel e)
+    {
+        SelectedEvent = e;
+        // Only one row selected across all groups.
+        foreach (var g in Groups)
+            if (g.SelectedEvent is not null && g.SelectedEvent != e) g.SelectedEvent = null;
+    }
+
+    [RelayCommand]
+    private void ToggleCategory(CategoryTileViewModel? tile)
+    {
+        if (tile is null) return;
+        tile.IsSelected = !tile.IsSelected;
+        ApplyFilter();
+    }
+
+    [RelayCommand]
+    private void ClearFilters()
+    {
+        foreach (var t in Tiles) t.IsSelected = false;
+        ApplyFilter();
+    }
+
+    [RelayCommand]
+    private void ExpandAll()
+    {
+        foreach (var g in Groups) g.IsExpanded = true;
+    }
+
+    [RelayCommand]
+    private void CollapseAll()
+    {
+        foreach (var g in Groups) g.IsExpanded = false;
+    }
+
+    [RelayCommand]
+    private void RestartAsAdmin()
+    {
+        var args = StartupOptions.ToArgs(ComputerName, SelectedWindow);
+        if (ElevationService.TryRestartElevated(args, out var error))
+            _ui.Shutdown();
+        else if (error is not null)
+            _ui.ShowError("Restart as administrator", $"Could not restart elevated: {error}");
+    }
+
+    [RelayCommand]
+    private void CopyText(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        ProgressText = _ui.SetClipboardText(text) ? "Copied to clipboard." : "Clipboard is busy; try again.";
+    }
+
+    [RelayCommand]
+    private void OpenRulesFile() => _ui.OpenWithShell(_rulesPath);
+
+    [RelayCommand(CanExecute = nameof(CanReloadRules))]
+    private async Task ReloadRulesAsync()
+    {
+        LoadRules();
+        await ScanCommand.ExecuteAsync(null);
+    }
+
+    private bool CanReloadRules() => !IsBusy;
+}

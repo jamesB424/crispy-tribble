@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>EventTriage</AssemblyName>
+    <RootNamespace>EventTriage.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Title>EventTriage</Title>
+    <Description>Windows event log triage for MSP technicians</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EventTriage.Core\EventTriage.Core.csproj" />
+    <ProjectReference Include="..\EventTriage.Collection\EventTriage.Collection.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Editable rules file shipped next to EventTriage.exe (kept outside the single-file bundle). -->
+    <None Include="..\EventTriage.Core\Rules\default-rules.json" Link="rules.json"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+</Project>

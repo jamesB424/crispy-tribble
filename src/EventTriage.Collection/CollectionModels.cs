@@ -20,10 +20,17 @@ public sealed record CollectionRequest
     /// <summary>Safety cap per log so a noisy machine can't exhaust memory. Newest events are kept.</summary>
     public int MaxEventsPerLog { get; init; } = 20_000;
 
-    public bool IsRemote => !string.IsNullOrWhiteSpace(ComputerName) &&
-        !string.Equals(ComputerName.Trim(), Environment.MachineName, StringComparison.OrdinalIgnoreCase) &&
-        !string.Equals(ComputerName.Trim(), "localhost", StringComparison.OrdinalIgnoreCase) &&
-        ComputerName.Trim() != ".";
+    public bool IsRemote => IsRemoteName(ComputerName);
+
+    /// <summary>Blank, ".", "localhost" and this machine's own name all mean the local computer.</summary>
+    public static bool IsRemoteName(string? computerName)
+    {
+        if (string.IsNullOrWhiteSpace(computerName)) return false;
+        var name = computerName.Trim();
+        return name != "." &&
+               !string.Equals(name, "localhost", StringComparison.OrdinalIgnoreCase) &&
+               !string.Equals(name, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+    }
 }
 
 public sealed record CollectionProgress(string Message, int EventsRead, double Percent);

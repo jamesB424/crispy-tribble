@@ -81,7 +81,8 @@ public sealed class EventLogCollector : IEventCollector
         try
         {
             var xml = EventQueryBuilder.BuildStructuredQuery(log, request.Window.Duration, levels, ids);
-            var query = new EventLogQuery(null, PathType.LogName, xml)
+            // Path is ignored for structured queries (they name the log), but passing it keeps errors readable.
+            var query = new EventLogQuery(log, PathType.LogName, xml)
             {
                 Session = session,
                 ReverseDirection = true, // newest first, so the cap keeps the most recent events
