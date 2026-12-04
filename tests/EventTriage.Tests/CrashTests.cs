@@ -186,7 +186,7 @@ public class CrashTests
         Assert.Contains("Contoso Wi-Fi Driver", text);
 
         var html = HtmlReportBuilder.Build(result);
-        Assert.Contains("<h2>Crash dumps</h2>", html);
+        Assert.Contains("<summary>Crash dumps", html);
         Assert.Contains("Contoso Wi-Fi Driver", html);
 
         var json = System.Text.Json.JsonDocument.Parse(JsonReportBuilder.Build(result, false)).RootElement.GetProperty("crashes");

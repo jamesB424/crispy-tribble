@@ -145,4 +145,25 @@ public class Round5Tests
         var result = Analyze(null, ServiceCrash("Huntress Rio Service", Now.AddHours(-1)), ServiceCrash("Print Spooler", Now.AddHours(-2)));
         Assert.DoesNotContain(result.Findings, x => x.Title.Contains("keeps crashing"));
     }
+
+    [Fact]
+    public void Html_report_leads_with_a_plain_verdict_and_collapses_the_raw_detail()
+    {
+        var health = new List<HealthCheck> { new("Antivirus", StatusColor.Green, "Sentinel Agent on"), new("Free space C:", StatusColor.Red, "3 GB free", "Under 5%", "Free up space") };
+        var result = Analyze(health,
+            ServiceCrash("Windows Defender Advanced Threat Protection Service", Now.AddHours(-1)),
+            ServiceCrash("Windows Defender Advanced Threat Protection Service", Now.AddHours(-2)),
+            TestData.FailedLogon());
+        var html = EventTriage.Core.Export.HtmlReportBuilder.Build(result);
+
+        Assert.Contains("<div class=\"headline\">Needs attention</div>", html);
+        Assert.Contains("From the last 24 hours: 1 problem with a suggested fix, 1 health check to look at and 1 other logged issue.", html);
+        var wrong = html.IndexOf("<h2>What's wrong and what to do</h2>", StringComparison.Ordinal);
+        var other = html.IndexOf("<h2>Other things in the logs</h2>", StringComparison.Ordinal);
+        var more = html.IndexOf("<h2>More detail</h2>", StringComparison.Ordinal);
+        Assert.True(wrong > 0 && wrong < other && other < more);
+        Assert.Contains("&#10003; Fine: Antivirus.", html);
+        Assert.DoesNotContain("<details open", html);
+        Assert.DoesNotContain("class=\"tile", html);
+    }
 }

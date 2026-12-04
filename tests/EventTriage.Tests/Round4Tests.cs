@@ -300,7 +300,7 @@ public class Round4Tests
         Assert.Equal(StatusColor.Red, result.Timeline[0].Status);
 
         Assert.Contains("Timeline (newest first):", EventTriage.Core.Export.TicketSummaryBuilder.Build(result));
-        Assert.Contains("<h2>Timeline</h2>", EventTriage.Core.Export.HtmlReportBuilder.Build(result));
+        Assert.Contains("<summary>Timeline", EventTriage.Core.Export.HtmlReportBuilder.Build(result));
         Assert.Contains("\"timeline\"", EventTriage.Core.Export.JsonReportBuilder.Build(result));
     }
 

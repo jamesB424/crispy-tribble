@@ -72,13 +72,40 @@ public sealed partial class MainViewModel : ObservableObject
     private TriageResult? _result;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActiveTiles), nameof(HasActiveTiles))]
     private ObservableCollection<CategoryTileViewModel> _tiles = [];
+
+    /// <summary>Only the categories with something in them, so the dashboard isn't a wall of zeros.</summary>
+    public IReadOnlyList<CategoryTileViewModel> ActiveTiles => Tiles.Where(t => t.Count > 0).ToList();
+
+    public bool HasActiveTiles => ActiveTiles.Count > 0;
 
     [ObservableProperty]
     private ObservableCollection<GroupViewModel> _groups = [];
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProblemHealth), nameof(FineHealthText))]
     private IReadOnlyList<HealthItemViewModel> _health = [];
+
+    /// <summary>Health checks that aren't green, shown as cards. The green ones collapse into <see cref="FineHealthText"/>.</summary>
+    public IReadOnlyList<HealthItemViewModel> ProblemHealth => Health.Where(h => !h.IsUnknown && h.Status != StatusColor.Green).ToList();
+
+    public string? FineHealthText
+    {
+        get
+        {
+            var fine = Health.Where(h => !h.IsUnknown && h.Status == StatusColor.Green).Select(h => h.Name).ToList();
+            return fine.Count == 0 ? null : "\u2713 Fine: " + string.Join(", ", fine);
+        }
+    }
+
+    /// <summary>"Needs attention" / "A few things to fix" / "Looks healthy".</summary>
+    [ObservableProperty]
+    private string _headline = "Not scanned yet";
+
+    /// <summary>One plain sentence under the headline.</summary>
+    [ObservableProperty]
+    private string _verdictSentence = "Press Scan to check this computer's event logs.";
 
     [ObservableProperty]
     private EventViewModel? _selectedEvent;
@@ -260,6 +287,8 @@ public sealed partial class MainViewModel : ObservableObject
         ShowHarmlessText = $"Show harmless ({result.IgnoredEvents.Count})";
         Tiles = new ObservableCollection<CategoryTileViewModel>(result.Categories.Select(c => new CategoryTileViewModel(c)));
         TopIssuesLine = result.TopIssuesLine;
+        Headline = PlainSummary.Headline(result);
+        VerdictSentence = PlainSummary.Sentence(result);
         Health = result.Health.Select(h => new HealthItemViewModel(h)).ToList();
         CrashLines = BuildCrashLines(result);
         CrashHeader = result.Crashes is { } cr

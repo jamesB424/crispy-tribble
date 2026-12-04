@@ -10,6 +10,9 @@ public sealed class HealthItemViewModel(HealthCheck model)
     public string Name => Model.Name;
     public string Value => Model.Value;
     public bool IsUnknown => Model.Status is null;
+    public string Title => $"{Model.Name}: {Model.Value}";
+    public string? Detail => string.IsNullOrWhiteSpace(Model.Detail) ? null : Model.Detail;
+    public string? Fix => string.IsNullOrWhiteSpace(Model.Fix) ? null : Model.Fix;
 
     /// <summary>Unknown checks are drawn grey; StatusColor drives the coloured dot otherwise.</summary>
     public StatusColor Status => Model.Status ?? StatusColor.Green;

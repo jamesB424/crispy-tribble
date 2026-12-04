@@ -315,8 +315,8 @@ public class Round3Tests
         Assert.Equal("Graphics driver problems: 1 in this window", json.GetProperty("findings")[0].GetProperty("title").GetString());
         Assert.Contains("4 error line(s) in AMD logs", json.GetProperty("findings")[0].GetProperty("detail").GetString());
         var html = HtmlReportBuilder.Build(result);
-        Assert.Contains("<h2>Findings</h2>", html);
-        Assert.Contains("<h2>Graphics</h2>", html);
+        Assert.Contains("<h2>What's wrong and what to do</h2>", html);
+        Assert.Contains("<summary>Graphics", html);
         Assert.Contains("kmd.log", html);
     }
 }
