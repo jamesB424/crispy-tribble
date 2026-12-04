@@ -197,7 +197,7 @@
                                         <DockPanel>
                                             <Path x:Name="Arrow" DockPanel.Dock="Left" Width="10" Height="10" Margin="0,0,8,0" VerticalAlignment="Center"
                                                   Data="M 2 0 L 7 5 L 2 10 Z" Fill="{DynamicResource Fg.Muted}" Stretch="None"/>
-                                            <ContentPresenter VerticalAlignment="Center"/>
+                                            <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="{DynamicResource Fg.Primary}"/>
                                         </DockPanel>
                                     </Border>
                                     <ControlTemplate.Triggers>

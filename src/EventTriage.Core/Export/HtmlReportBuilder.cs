@@ -28,11 +28,45 @@ public static class HtmlReportBuilder
         Fact(sb, "Uptime", Format.Duration(m.Uptime) + (m.LastBoot is DateTime b ? $" (last boot {Format.Timestamp(b)})" : ""));
         Fact(sb, "Time window", $"{result.Window.Label}, collected {Format.Timestamp(result.CollectedAt)}");
         Fact(sb, "Events", $"{result.Events.Count} total, {result.FlaggedCount} flagged");
+        if (result.IgnoredEvents.Count > 0)
+            Fact(sb, "Hidden as harmless", $"{result.IgnoredEvents.Count} ({result.IgnoredSummary()})");
         foreach (var s in result.LogStatuses.Where(s => s.Outcome != LogOutcome.Success))
             Fact(sb, $"{s.LogName} log", TicketSummaryBuilder.Describe(s));
         sb.AppendLine("</table>");
 
         sb.AppendLine($"<p class=\"top {Css(result.OverallStatus)}\">{H(result.TopIssuesLine)}</p>");
+
+        if (result.Health.Count > 0)
+        {
+            sb.AppendLine("<h2>Health</h2>");
+            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Check</th><th>Status</th><th>Result</th><th>Details</th><th>Suggested fix</th></tr></thead><tbody>");
+            foreach (var h in result.Health)
+            {
+                var css = h.Status is StatusColor st ? Css(st) : "";
+                sb.AppendLine($"<tr><td>{H(h.Name)}</td><td><span class=\"badge {css}\">{H(h.StatusWord)}</span></td><td>{H(h.Value)}</td><td>{H(h.Detail)}</td><td>{H(h.Fix)}</td></tr>");
+            }
+            sb.AppendLine("</tbody></table>");
+        }
+
+        if (result.Crashes is { } crashes)
+        {
+            if (crashes.Dumps.Count > 0)
+            {
+                sb.AppendLine("<h2>Crash dumps</h2>");
+                sb.AppendLine("<table class=\"grid\"><thead><tr><th>Time</th><th>Stop code</th><th>Meaning</th><th>Parameters</th><th>File</th></tr></thead><tbody>");
+                foreach (var d in crashes.Dumps.OrderByDescending(d => d.Time))
+                    sb.AppendLine($"<tr><td>{H(Format.Timestamp(d.Time))}</td><td>{H(d.StopText)}</td><td>{H(d.Stop.Meaning)}</td><td>{H(d.ParameterText)}</td><td>{H(d.Path)}</td></tr>");
+                sb.AppendLine("</tbody></table>");
+            }
+            if (crashes.Changes.Count > 0)
+            {
+                sb.AppendLine("<h2>Software changes in window</h2>");
+                sb.AppendLine("<table class=\"grid\"><thead><tr><th>Time</th><th>Product</th><th>What happened</th></tr></thead><tbody>");
+                foreach (var c in crashes.Changes.OrderByDescending(c => c.Time))
+                    sb.AppendLine($"<tr><td>{H(Format.Timestamp(c.Time))}</td><td>{H(c.Product)}</td><td>{H(c.Message)}</td></tr>");
+                sb.AppendLine("</tbody></table>");
+            }
+        }
 
         sb.AppendLine("<h2>Summary</h2><div class=\"tiles\">");
         foreach (var c in result.Categories)
@@ -46,13 +80,13 @@ public static class HtmlReportBuilder
         if (flaggedCats.Count > 0)
         {
             sb.AppendLine("<h2>Flagged issues</h2>");
-            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Category</th><th>Issue</th><th>Count</th><th>Last seen</th><th>What it means</th><th>Details</th></tr></thead><tbody>");
+            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Category</th><th>Issue</th><th>Count</th><th>Last seen</th><th>What it means</th><th>Suggested fix</th><th>Details</th></tr></thead><tbody>");
             foreach (var c in flaggedCats)
             foreach (var i in c.Issues)
             {
                 var details = string.Join("<br>", i.TopDetails.Take(5).Select(d => H(d.Detail) + (d.Count > 1 ? $" ({d.Count}x)" : "")));
                 sb.AppendLine($"<tr><td><span class=\"badge {Css(TriageAnalyzer.StatusFor(i.EffectiveSeverity))}\">{H(c.Category)}</span></td>" +
-                              $"<td>{H(i.Title)}</td><td>{i.Count}</td><td>{H(Format.Timestamp(i.LastSeen))}</td><td>{H(i.Rule.Explanation)}</td><td>{details}</td></tr>");
+                              $"<td>{H(i.Title)}</td><td>{i.Count}</td><td>{H(Format.Timestamp(i.LastSeen))}</td><td>{H(i.Rule.Explanation)}</td><td>{H(i.Rule.Fix)}</td><td>{details}</td></tr>");
             }
             sb.AppendLine("</tbody></table>");
         }

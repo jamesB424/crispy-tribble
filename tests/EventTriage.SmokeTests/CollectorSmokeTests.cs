@@ -97,6 +97,30 @@ public class CollectorSmokeTests(ITestOutputHelper output)
     }
 
     [SmokeFact]
+    public void Health_checks_run_on_real_windows()
+    {
+        var checks = HealthCollector.Collect(null, MachineInfoProvider.GetLocal().Uptime);
+        foreach (var c in checks) output.WriteLine($"{c.Name}: {c.StatusWord} | {c.Value} | {c.Detail}");
+        Assert.Contains(checks, c => c.Name.StartsWith("Free space") && c.Status is not null);
+        Assert.Contains(checks, c => c.Name == "Pending reboot" && c.Status is not null);
+        Assert.Contains(checks, c => c.Name == "Last Windows update");
+        Assert.Contains(checks, c => c.Name == "Antivirus");
+        Assert.Contains(checks, c => c.Name == "Disk health (SMART)");
+    }
+
+    [SmokeFact]
+    public void Crash_insight_runs_on_real_windows()
+    {
+        var insight = CrashCollector.Collect(null, TimeWindow.ThirtyDays, DateTime.Now);
+        output.WriteLine($"Dumps checked={insight.DumpsChecked} in window={insight.Dumps.Count} older={insight.OlderDumpCount}");
+        output.WriteLine($"Stability checked={insight.StabilityChecked} index={insight.StabilityIndex} changes={insight.Changes.Count}");
+        foreach (var c in insight.Changes.Take(10)) output.WriteLine("  " + c.Text);
+        foreach (var n in insight.Notes) output.WriteLine("  Note: " + n);
+        var checks = EventTriage.Core.Crashes.CrashEvaluator.Checks(insight);
+        Assert.Contains(checks, c => c.Name == "Blue screens");
+    }
+
+    [SmokeFact]
     public void Machine_info_is_populated()
     {
         var info = MachineInfoProvider.GetLocal();

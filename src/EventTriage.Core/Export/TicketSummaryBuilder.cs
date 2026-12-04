@@ -7,7 +7,8 @@ namespace EventTriage.Core.Export;
 /// <summary>Plain-text summary formatted to paste into a PSA ticket.</summary>
 public static class TicketSummaryBuilder
 {
-    public static string Build(TriageResult result, int maxDetailsPerIssue = 3)
+    public static string Build(TriageResult result, int maxDetailsPerIssue = 3, bool includeFixes = true,
+        EventTriage.Core.Baselines.BaselineComparison? comparison = null)
     {
         var sb = new StringBuilder();
         var m = result.Machine;
@@ -20,6 +21,46 @@ public static class TicketSummaryBuilder
         sb.AppendLine($"Time window: {result.Window.Label} (to {Format.Timestamp(result.CollectedAt)})");
         sb.AppendLine($"Overall:     {StatusWord(result.OverallStatus)}. {result.TopIssuesLine}");
         sb.AppendLine();
+
+        if (comparison is not null)
+        {
+            foreach (var line in comparison.SummaryLines()) sb.AppendLine(line);
+            sb.AppendLine();
+        }
+
+        if (result.Health.Count > 0)
+        {
+            sb.AppendLine("Health:");
+            foreach (var h in result.Health)
+            {
+                sb.AppendLine($"  [{h.StatusWord.ToUpperInvariant()}] {h.Text}");
+                if (h.Status is StatusColor.Red or StatusColor.Amber)
+                {
+                    if (!string.IsNullOrWhiteSpace(h.Detail)) sb.AppendLine($"      {h.Detail}");
+                    if (includeFixes && !string.IsNullOrWhiteSpace(h.Fix)) sb.AppendLine($"      Fix: {h.Fix}");
+                }
+            }
+            sb.AppendLine();
+        }
+
+        if (result.Crashes is { } crashes && (crashes.Dumps.Count > 0 || crashes.Changes.Count > 0))
+        {
+            if (crashes.Dumps.Count > 0)
+            {
+                sb.AppendLine("Crash dumps:");
+                foreach (var d in crashes.Dumps.OrderByDescending(d => d.Time).Take(5))
+                    sb.AppendLine($"  {Format.Timestamp(d.Time)}  {d.StopText}  ({d.FileName})");
+                if (crashes.Dumps.Count > 5) sb.AppendLine($"  ...and {crashes.Dumps.Count - 5} more");
+            }
+            if (crashes.Changes.Count > 0)
+            {
+                sb.AppendLine("Software changes in window (Reliability Monitor):");
+                foreach (var c in crashes.Changes.OrderByDescending(c => c.Time).Take(8))
+                    sb.AppendLine($"  {c.Text}");
+                if (crashes.Changes.Count > 8) sb.AppendLine($"  ...and {crashes.Changes.Count - 8} more");
+            }
+            sb.AppendLine();
+        }
 
         var hits = result.Categories.Where(c => c.Count > 0).ToList();
         if (hits.Count == 0)
@@ -39,6 +80,8 @@ public static class TicketSummaryBuilder
                         sb.AppendLine($"      {detail}" + (count > 1 ? $" ({count}x)" : ""));
                     if (i.TopDetails.Count > maxDetailsPerIssue)
                         sb.AppendLine($"      ...and {i.TopDetails.Count - maxDetailsPerIssue} more");
+                    if (includeFixes && !string.IsNullOrWhiteSpace(i.Rule.Fix))
+                        sb.AppendLine($"      Fix: {i.Rule.Fix}");
                 }
             }
         }
@@ -46,6 +89,8 @@ public static class TicketSummaryBuilder
         var unflagged = result.Events.Count(e => e.Flag is null);
         sb.AppendLine();
         sb.AppendLine($"Other Critical/Error events not matching a known rule: {unflagged}");
+        if (result.IgnoredEvents.Count > 0)
+            sb.AppendLine($"Known-harmless events hidden: {result.IgnoredEvents.Count} ({result.IgnoredSummary()})");
 
         foreach (var s in result.LogStatuses.Where(s => s.Outcome != LogOutcome.Success))
             sb.AppendLine($"Note: {s.LogName} log {Describe(s)}");

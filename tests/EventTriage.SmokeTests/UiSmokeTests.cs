@@ -122,6 +122,25 @@ public class UiSmokeTests(ITestOutputHelper output)
         if (vm.Groups.SelectMany(g => g.Events).Any(e => e.Category != tile.Category)) throw new Exception("Category filter let other events through");
         vm.ClearFiltersCommand.Execute(null);
 
+        // Known-harmless toggle.
+        vm.ShowHarmless = true;
+        await Idle();
+        log.Add($"Show harmless: {vm.StatusText}");
+        vm.ShowHarmless = false;
+        await Idle();
+
+        // Baseline: save, compare, filter to "since", clear.
+        vm.SaveBaselineCommand.Execute(null);
+        await Idle();
+        if (vm.Comparison is null) throw new Exception("No comparison after saving a baseline: " + string.Join("; ", ui.Errors));
+        log.Add($"Baseline: {vm.Comparison.Headline}");
+        vm.SinceBaselineOnly = true;
+        await Idle();
+        log.Add($"Since baseline only: {vm.StatusText}");
+        vm.ClearBaselineCommand.Execute(null);
+        await Idle();
+        if (vm.Comparison is not null || vm.SinceBaselineOnly) throw new Exception("Clear baseline left a comparison behind");
+
         // Exports.
         vm.CopySummaryCommand.Execute(null);
         File.WriteAllText(Artifacts.PathFor("ticket-summary.txt"), ui.Clipboard ?? "(nothing copied)");

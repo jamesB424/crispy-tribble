@@ -50,7 +50,7 @@ public class AnalyzerTests
     public void Dashboard_lists_every_category_with_green_when_clean()
     {
         var result = Analyze(TestData.Event("Other", 1));
-        Assert.Equal(8, result.Categories.Count);
+        Assert.Equal(12, result.Categories.Count);
         Assert.All(result.Categories, c => Assert.Equal(StatusColor.Green, c.Status));
         Assert.Equal(StatusColor.Green, result.OverallStatus);
         Assert.Equal("No known issues found.", result.TopIssuesLine);
@@ -101,4 +101,75 @@ public class AnalyzerTests
             TestData.Event("Microsoft-Windows-Kernel-Power", 41, level: EventLevelKind.Critical));
         Assert.Equal("Top issues: Blue screen (BSOD) x1, Unexpected restart x1, Application crash x3", result.TopIssuesLine);
     }
+}
+
+public class NoiseControlTests
+{
+    private static readonly MachineInfo Machine = new() { ComputerName = "PC01" };
+    private static TriageAnalyzer NewAnalyzer() => new(new RuleEngine(RuleSetLoader.LoadDefault()));
+
+    [Fact]
+    public void Dcom_10016_is_hidden_but_counted()
+    {
+        var result = NewAnalyzer().Analyze(
+        [
+            TestData.Event("Microsoft-Windows-DistributedCOM", 10016, legacySource: "DCOM"),
+            TestData.Event("Microsoft-Windows-DistributedCOM", 10016, legacySource: "DCOM"),
+            TestData.Event("Some App", 5),
+        ], Machine, TimeWindow.OneDay, TestData.Now);
+
+        Assert.Single(result.Events);
+        Assert.Equal(2, result.IgnoredEvents.Count);
+        Assert.DoesNotContain(result.Groups, g => g.Source == "DCOM");
+        Assert.Contains(result.GroupsIncludingIgnored!, g => g.Source == "DCOM" && g.IsAllIgnored);
+        Assert.Equal("DCOM 10016 x2", result.IgnoredSummary());
+        Assert.Equal("No known issues found.", result.TopIssuesLine);
+    }
+
+    [Fact]
+    public void Ignored_events_are_noted_in_ticket_and_kept_in_csv()
+    {
+        var result = NewAnalyzer().Analyze(
+            [TestData.Event("Microsoft-Windows-DistributedCOM", 10016)], Machine, TimeWindow.OneDay, TestData.Now);
+        Assert.Contains("Known-harmless events hidden: 1 (Microsoft-Windows-DistributedCOM 10016 x1)", EventTriage.Core.Export.TicketSummaryBuilder.Build(result));
+        Assert.Contains("DCOM permission noise", EventTriage.Core.Export.CsvExporter.Build(result));
+    }
+
+    [Fact]
+    public void Culprit_rule_beats_ignore_entry()
+    {
+        var set = RuleSetLoader.Parse("""
+            { "rules": [ { "source": "x", "eventIds": [1], "category": "C" } ],
+              "ignore": [ { "source": "x", "eventIds": [1], "reason": "noise" } ] }
+            """);
+        var result = new TriageAnalyzer(new RuleEngine(set)).Analyze([TestData.Event("x", 1)], Machine, TimeWindow.OneDay, TestData.Now);
+        Assert.Single(result.Events);
+        Assert.Empty(result.IgnoredEvents);
+    }
+
+    [Fact]
+    public void Ignore_entry_can_target_message_text()
+    {
+        var set = RuleSetLoader.Parse("""
+            { "rules": [],
+              "ignore": [ { "source": "x", "eventIds": [1], "messageContains": ["known benign"], "reason": "noise" } ] }
+            """);
+        var engine = new RuleEngine(set);
+        Assert.NotNull(engine.MatchIgnore(TestData.Event("x", 1, message: "This is KNOWN BENIGN text")));
+        Assert.Null(engine.MatchIgnore(TestData.Event("x", 1, message: "Something else")));
+    }
+
+    [Fact]
+    public void Ignore_entry_needs_event_ids()
+    {
+        var ex = Assert.Throws<RuleSetException>(() => RuleSetLoader.Parse("""{ "rules": [], "ignore": [ { "source": "x" } ] }"""));
+        Assert.Contains("Ignore entry #1", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("ESENT", 455, "Application")]
+    [InlineData("Microsoft-Windows-Security-SPP", 16385, "Application")]
+    [InlineData("Schannel", 36887, "System")]
+    public void Default_noise_list(string provider, int id, string log) =>
+        Assert.NotNull(new RuleEngine(RuleSetLoader.LoadDefault()).MatchIgnore(TestData.Event(provider, id, log)));
 }

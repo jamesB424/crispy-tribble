@@ -27,4 +27,7 @@ public sealed class EventGroup
     public IReadOnlyList<string> Categories { get; }
     public RuleSeverity? HighestRuleSeverity { get; }
     public bool IsFlagged => Categories.Count > 0;
+
+    /// <summary>Every event in the group is on the known-harmless list.</summary>
+    public bool IsAllIgnored => Events.Count > 0 && Events.All(e => e.Ignored is not null);
 }

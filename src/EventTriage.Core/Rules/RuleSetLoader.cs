@@ -113,6 +113,15 @@ public static class RuleSetLoader
             if (r.EscalateAtCount is <= 0) problems.Add($"{label}: \"escalateAtCount\" must be greater than 0.");
         }
 
+        for (var i = 0; i < (set.Ignore ?? []).Count; i++)
+        {
+            var r = set.Ignore![i];
+            var label = $"Ignore entry #{i + 1}";
+            if (!r.AllSources.Any()) problems.Add($"{label}: needs \"source\" or \"sources\".");
+            if (r.EventIds is null || r.EventIds.Count == 0) problems.Add($"{label}: needs at least one entry in \"eventIds\".");
+        }
+        set.Ignore ??= [];
+
         if (problems.Count > 0)
             throw new RuleSetException("rules.json has problems: " + string.Join(" ", problems));
     }

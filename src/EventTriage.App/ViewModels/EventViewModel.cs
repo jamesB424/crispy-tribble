@@ -7,8 +7,17 @@ using EventTriage.Core.Models;
 namespace EventTriage.App.ViewModels;
 
 /// <summary>One event row and the detail pane.</summary>
-public sealed class EventViewModel(TriageEvent model)
+public sealed class EventViewModel(TriageEvent model) : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
 {
+    private bool _isNewKind;
+
+    /// <summary>Happened after the saved baseline and is a kind of event/issue the baseline never saw.</summary>
+    public bool IsNewKind
+    {
+        get => _isNewKind;
+        set => SetProperty(ref _isNewKind, value);
+    }
+
     private string? _prettyXml;
 
     public TriageEvent Model { get; } = model;
@@ -26,9 +35,12 @@ public sealed class EventViewModel(TriageEvent model)
     public string Message => Model.Message;
 
     public bool IsFlagged => Model.Flag is not null;
+    public bool IsIgnored => Model.Ignored is not null;
+    public string? IgnoreReason => Model.Ignored?.Reason;
     public string? FlagTitle => Model.Flag?.Title;
     public string? Category => Model.Flag?.Category;
     public string? Explanation => Model.Flag?.Explanation;
+    public string? Fix => Model.Flag?.Rule.Fix;
     public string? Details => Model.Flag?.Details;
     public string? SeverityText => Model.Flag?.Severity.ToString();
     public StatusColor FlagStatus => TriageAnalyzer.StatusFor(Model.Flag?.Severity);
@@ -53,7 +65,8 @@ public sealed class EventViewModel(TriageEvent model)
     public bool Matches(string term) =>
         Contains(Model.DisplaySource, term) || Contains(Model.ProviderName, term) || Contains(Model.LogName, term) ||
         Model.EventId.ToString() == term || Contains(LevelText, term) || Contains(Model.Message, term) ||
-        Contains(Model.Flag?.Title, term) || Contains(Model.Flag?.Category, term) || Contains(Model.Flag?.Details, term);
+        Contains(Model.Flag?.Title, term) || Contains(Model.Flag?.Category, term) || Contains(Model.Flag?.Details, term) ||
+        (IsIgnored && Contains("harmless", term));
 
     private static bool Contains(string? haystack, string term) =>
         haystack is not null && haystack.Contains(term, StringComparison.OrdinalIgnoreCase);

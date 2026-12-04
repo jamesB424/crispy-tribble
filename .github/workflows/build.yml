@@ -2,9 +2,17 @@ name: build
 
 on:
   push:
-    branches: [ main, 'claude/**' ]
+    branches: [ main ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      update_screenshots:
+        description: Commit the smoke-test screenshots to docs/screenshots on this branch
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # only used by "Commit README screenshots" (manual runs)
 
 jobs:
   windows:
@@ -59,10 +67,85 @@ jobs:
       - name: Publish single-file exe
         run: dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-singlefile
 
+      - name: Publish small (runtime-dependent) exes and report sizes
+        shell: pwsh
+        run: |
+          dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-small
+          dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-small
+          New-Item -ItemType Directory -Force small | Out-Null
+          Copy-Item src/EventTriage.App/bin/Release/publish/win-x64-small/* small/ -Force
+          Copy-Item src/EventTriage.Cli/bin/Release/publish/win-x64-small/EventTriageCli.exe small/ -Force
+          $sizes = @(
+            "src/EventTriage.App/bin/Release/publish/win-x64/EventTriage.exe",
+            "src/EventTriage.App/bin/Release/publish/win-x64-small/EventTriage.exe",
+            "src/EventTriage.Cli/bin/Release/publish/win-x64-small/EventTriageCli.exe"
+          ) | ForEach-Object { "$_ = {0:N1} MB" -f ((Get-Item $_).Length / 1MB) }
+          Write-Output "::notice title=Exe sizes::$($sizes -join '%0A')"
+          $t = (& small/EventTriageCli.exe --quiet --exit-zero --no-health | Out-String)
+          if ($t -notmatch 'EventTriage summary') { throw "Small CLI exe did not run" }
+
+      - name: Publish and run the command-line exe
+        shell: pwsh
+        run: |
+          dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-singlefile
+          $exe = "src/EventTriage.Cli/bin/Release/publish/win-x64/EventTriageCli.exe"
+          & $exe --format json --output cli.json --quiet
+          $code = $LASTEXITCODE
+          if ($code -gt 2) { throw "EventTriageCli failed with exit code $code" }
+          $r = Get-Content cli.json -Raw | ConvertFrom-Json
+          if (-not $r.computer -or -not $r.categories) { throw "JSON output is missing fields" }
+          $text = (& $exe --quiet --exit-zero | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $text -notmatch 'EventTriage summary') { throw "Text output check failed" }
+          & $exe --quiet --exit-zero --save-baseline base.json | Out-Null
+          if (-not (Test-Path base.json)) { throw "--save-baseline did not write a file" }
+          $cmp = (& $exe --quiet --exit-zero --baseline base.json | Out-String)
+          if ($cmp -notmatch 'Since baseline') { throw "--baseline output has no comparison" }
+          & $exe --window 2h 2>$null
+          if ($LASTEXITCODE -ne 4) { throw "Bad arguments should exit 4, got $LASTEXITCODE" }
+          Write-Output "::notice title=CLI run::exit=$code overall=$($r.overall) flagged=$($r.flaggedCount) harmlessHidden=$($r.harmlessHidden) categories=$(@($r.categories).Count)"
+          $h = ($r.health | ForEach-Object { "$($_.status) $($_.name) = $($_.value)" }) -join '%0A'
+          if ($h) { Write-Output "::notice title=CLI health::$h" }
+          $c = $r.crashes
+          if ($c) {
+            $lines = @("stabilityIndex=$($c.stabilityIndex) dumps=$(@($c.dumps).Count) olderDumps=$($c.olderDumps) changes=$(@($c.changes).Count)")
+            $lines += @($c.changes | Select-Object -First 6 | ForEach-Object { "$($_.time) $($_.product): $($_.message)" })
+            $lines += @($c.notes | ForEach-Object { "Note: $_" })
+            Write-Output "::notice title=CLI crash insight::$($lines -join '%0A')"
+          }
+          # The checks above passed; don't let the deliberate non-zero exits leak into the step result.
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EventTriageCli-win-x64
+          path: src/EventTriage.Cli/bin/Release/publish/win-x64/
+
       - uses: actions/upload-artifact@v4
         with:
           name: EventTriage-win-x64
           path: src/EventTriage.App/bin/Release/publish/win-x64/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EventTriage-small-win-x64
+          path: small/
+
+      - name: Commit README screenshots
+        if: github.event_name == 'workflow_dispatch' && inputs.update_screenshots
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force docs/screenshots | Out-Null
+          Copy-Item smoke-artifacts/02-scan-light.png docs/screenshots/main-light.png -Force
+          Copy-Item smoke-artifacts/04-scan-dark.png docs/screenshots/main-dark.png -Force
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "Update README screenshots from the Windows smoke test [skip ci]"
+            git push origin HEAD:${{ github.ref_name }}
+          }
+          exit 0
 
       - uses: actions/upload-artifact@v4
         if: always()

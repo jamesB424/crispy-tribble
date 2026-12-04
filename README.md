@@ -8,11 +8,12 @@ and paste a clean summary into the ticket.
 
 Built with C# / WPF on .NET 8, MVVM (CommunityToolkit.Mvvm), and `System.Diagnostics.Eventing.Reader`.
 
-![Main window](docs/screenshots/main-light.png)
-<!-- Screenshot placeholder: docs/screenshots/main-light.png (main window after a scan, light mode) -->
+![Main window after a scan](docs/screenshots/main-light.png)
 
 ![Dark mode](docs/screenshots/main-dark.png)
-<!-- Screenshot placeholder: docs/screenshots/main-dark.png (same view in dark mode) -->
+
+<sub>Screenshots are taken by the Windows smoke test on a GitHub Actions runner (run the `build` workflow manually
+with "update screenshots" ticked to refresh them).</sub>
 
 ## Features
 
@@ -27,6 +28,19 @@ Built with C# / WPF on .NET 8, MVVM (CommunityToolkit.Mvvm), and `System.Diagnos
   extracted details (for 4625: account, logon type and source IP).
 - **Dashboard**: one red/amber/green tile per category with counts and last-seen time (click a tile to filter),
   and a one-line "Top issues" summary.
+- **Health checks** alongside the events: free space per drive, disk health (Storage/SMART), pending reboot, last
+  Windows update, antivirus (Defender or a third-party product via Security Center) and uptime. Each is a coloured
+  chip on the dashboard (hover for details and a suggested fix), a `Health:` block in the ticket summary, and part of
+  the overall red/amber/green.
+- **Crash insight**: reads the header of each blue-screen dump in `C:\Windows\Minidump` (and `MEMORY.DMP`) to show
+  the stop code by name, what it usually means, a suggested fix and the four parameters, without needing WinDbg.
+  Also shows Reliability Monitor's stability index and the software, update and driver installs in the time window,
+  so "the crashes started after X was installed" is easy to spot. Reading dumps needs admin.
+- **Baseline compare**: after a fix, click **Save baseline**. The next scan of that computer shows a banner with what
+  happened since (events after the baseline, new kinds of issue marked **New**, issues that recurred, issues not
+  seen since, and health checks that changed colour), with an "Only show events since baseline" filter. The
+  ticket summary includes the comparison. Baselines are saved per computer under
+  `%LOCALAPPDATA%\EventTriage\baselines\`.
 - **Copy summary for ticket** (Ctrl+Shift+C): computer name, OS build, uptime, time window, and flagged issues with
   counts and last-seen times, as plain text.
 - **Export** all results to CSV, or to a standalone HTML report (no scripts or external files).
@@ -71,6 +85,19 @@ Output: `src/EventTriage.App/bin/Release/publish/win-x64/`
 Copy both files to a USB stick or your RMM tool's file share. In Visual Studio, right-click the App project >
 Publish > `win-x64-singlefile`. The profile lives in `src/EventTriage.App/Properties/PublishProfiles/`.
 
+#### Smaller exe (needs .NET 8 installed)
+
+If the PCs you support already have the .NET 8 Desktop Runtime (`winget install Microsoft.DotNet.DesktopRuntime.8`),
+the `win-x64-small` profile builds a single-file exe of a few MB instead:
+
+```powershell
+dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-small   # bin/Release/publish/win-x64-small/
+dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-small
+```
+
+On a PC without the runtime, Windows shows a prompt with a download link instead of starting. CI uploads both
+small exes as the `EventTriage-small-win-x64` artifact, and the run summary lists the exact sizes.
+
 ### Command line
 
 ```
@@ -78,6 +105,63 @@ EventTriage.exe [--computer NAME] [--window 1h|24h|7d|30d] [--no-scan]
 ```
 
 The app scans the local machine for the last 24 hours on startup unless `--no-scan` is given.
+
+## Command-line mode (RMM and scripts)
+
+`EventTriageCli.exe` is a separate console exe with the same collection, rules and exports, and no window. Use it
+from an RMM script, a scheduled task, or PowerShell when you can't (or don't want to) remote in.
+
+```
+EventTriageCli.exe [-c NAME] [-w 1h|24h|7d|30d] [-f text|json|csv|html] [-o PATH] [-r rules.json]
+                   [--baseline PATH] [--save-baseline PATH] [--no-health] [--all-events] [--exit-zero] [-q]
+```
+
+- Default output is the same plain-text ticket summary as "Copy summary for ticket", on standard output.
+- `-f json` gives machine-readable results (`overall`, `categories` with issues and counts, `logs`, flagged
+  `events`; `--all-events` includes every event). `schemaVersion` is bumped only on breaking changes.
+- Progress and warnings go to standard error, so standard output stays clean. `-q` silences them.
+- **Exit codes:** `0` green, `1` amber, `2` red, `3` scan failed (e.g. remote unreachable), `4` bad arguments.
+  An RMM monitor can alert on exit code 2. Use `--exit-zero` if your tool treats any non-zero exit as a failure.
+- Run elevated (RMM agents usually run as SYSTEM) to include the Security log.
+- `--save-baseline PATH` saves this scan as a baseline; `--baseline PATH` adds a "Since baseline" section to the text
+  and JSON output (new kinds of issue, recurring issues, issues not seen since, health changes). Both can be used
+  in the same run to compare with the last scan and then roll the baseline forward.
+
+```powershell
+# RMM script: attach the summary to the ticket and alert on red
+.\EventTriageCli.exe -q > summary.txt; if ($LASTEXITCODE -eq 2) { exit 1001 }
+# Did the fix hold? Save a baseline now, compare next week
+.\EventTriageCli.exe -q --save-baseline C:\Temp\pc01-base.json
+.\EventTriageCli.exe -q --baseline C:\Temp\pc01-base.json
+# JSON for a dashboard
+.\EventTriageCli.exe -f json -w 7d -o C:\Temp\triage.json
+```
+
+Publish it with `dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-singlefile`
+(about 35 MB self-contained, plus `rules.json`). CI uploads it as the `EventTriageCli-win-x64` artifact.
+
+## Health check thresholds
+
+| Check | Amber | Red | Source |
+|---|---|---|---|
+| Free space (each fixed drive) | under 15% or 15 GB | under 5% or 5 GB | `Win32_LogicalDisk` |
+| Disk health | a disk reports Warning | Unhealthy, or SMART predicts failure | `MSFT_PhysicalDisk`, `MSStorageDriver_FailurePredictStatus` (admin) |
+| Pending reboot | Windows servicing, Windows Update or computer rename pending | | registry (pending file renames alone are shown but stay green) |
+| Last Windows update | over 35 days | over 60 days | `Win32_QuickFixEngineering` |
+| Antivirus | signatures over 3 days old | over 7 days, or no active antivirus | `MSFT_MpComputerStatus`, `SecurityCenter2` |
+| Uptime | over 30 days | over 90 days | |
+
+| Blue screens | | any crash dump in the time window | `C:\Windows\Minidump\*.dmp`, `MEMORY.DMP` (admin; `\\NAME\ADMIN$` for remote) |
+| Stability index | under 6 | under 3 | `Win32_ReliabilityStabilityMetrics` (Reliability Monitor) |
+
+The crash dump check reads only the dump header (stop code, parameters, time), so it's quick even for a large
+`MEMORY.DMP`. Naming the exact faulting driver needs symbols and a stack walk; for that, open the dump in WinDbg and
+run `!analyze -v`. The software changes list comes from `Win32_ReliabilityRecords` (MSI installs and removals,
+Windows Update installs and failures, driver installs).
+
+A check that can't run (access denied, class missing on that Windows edition, Remote Registry off for a remote
+scan) shows as grey "Unknown" with the reason and never changes the overall colour. `EventTriageCli --no-health`
+skips them.
 
 ## Permissions
 
@@ -140,6 +224,8 @@ Comments (`//`) and trailing commas are allowed.
 | `title` | No | Short label for the badge and summary (defaults to the category). |
 | `explanation` | Recommended | Plain-English meaning and next steps, shown in the detail pane, report and tooltip. |
 | `details` | No | Template filled from the event's data (see below). |
+| `fix` | Recommended | Suggested fix or next step. Shown in the detail pane, under each issue in the ticket summary (`Fix: ...`), and in the HTML/CSV/JSON exports. |
+| `messageContains` | No | Only match events whose message or data contains one of these strings (case-insensitive). |
 | `levels` | No | Only match these levels: `Critical`, `Error`, `Warning`, `Information`, `AuditFailure`, `AuditSuccess`. Useful when a provider logs good news under the same ID (Ntfs 98 at Information means "volume is healthy", so the built-in rule only flags Critical/Error/Warning). |
 | `escalateAtCount` | No | When this many matching events are found, the issue counts as Critical (red), e.g. 10 failed logons. |
 
@@ -169,6 +255,28 @@ If two rules match the same event, the first one in the file wins.
   "details": "Cleared by {SubjectDomainName}\\{SubjectUserName}" }
 ```
 
+### Known-harmless events (noise control)
+
+The `ignore` list in `rules.json` hides events that show up as Errors on healthy machines, such as DCOM 10016.
+They are left out of the dashboard, the grouped list and the "other events" count, and the ticket summary gets one
+line like `Known-harmless events hidden: 23 (DCOM 10016 x20, ESENT 455 x3)`. Tick **Show harmless** above the list to
+see them (greyed, with a "Harmless" badge and the reason); the CSV export always includes them.
+
+```json
+"ignore": [
+  { "source": "DistributedCOM", "eventIds": [10016], "log": "System",
+    "reason": "DCOM permission noise from built-in Windows components." }
+]
+```
+
+Ignore entries use the same `source`/`sources`, `eventIds`, `log`, `levels` and `messageContains` fields as rules,
+plus a `reason`. A known-culprit rule always wins, so an event can never be both flagged and hidden.
+Built-in entries: DCOM 10016 and 10010, ESENT 455/490, Security-SPP 16385, WMI 10, Perflib 1008/1023,
+Schannel 36887/36874.
+
+`messageContains` (on rules or ignore entries) narrows a match to events whose message or data contains any of the
+given strings, case-insensitive, for example `["OUTLOOK.EXE", "WINWORD.EXE"]`.
+
 ### Built-in rules
 
 | Category | Source and event IDs |
@@ -181,6 +289,13 @@ If two rules match the same event, the first one in the file wins.
 | App crashes / hangs | Application Error 1000, Application Hang 1002 |
 | Network / DNS | DNS Client 1014 |
 | Group Policy | GroupPolicy 1129, 1085 |
+| Windows Update | WindowsUpdateClient 20 (install failed) |
+| Display / drivers | Display 4101 (driver reset); nvlddmkm 13, 14, 153; WER 1001 "LiveKernelEvent" |
+| Certificates / TLS | CertificateServicesClient-AutoEnrollment 6, 13; Schannel 36870 |
+| Time sync | Time-Service 36 (not synced for a day), 129, 134 (time source unreachable) |
+
+Office and Teams crashes and hangs (Application Error 1000 / Application Hang 1002 for OUTLOOK.EXE, WINWORD.EXE,
+EXCEL.EXE and friends) get their own "Office app crash/hang" issue with Office-specific fixes.
 
 ## Project structure
 
@@ -190,6 +305,7 @@ EventTriage.sln
 │  ├─ EventTriage.Core/         net8.0, no Windows APIs: models, rules.json loader, rule engine,
 │  │                            grouping/dashboard analysis, XPath query builder, ticket/CSV/HTML exporters
 │  ├─ EventTriage.Collection/   net8.0-windows: EventLogReader collector, elevation check/restart, machine info
+│  ├─ EventTriage.Cli/          console exe (EventTriageCli.exe) for scripts and RMM tools
 │  └─ EventTriage.App/          WPF app (MVVM): views, view models, themes, publish profile
 └─ tests/
    ├─ EventTriage.Tests/        xUnit tests for rule matching, parsing, grouping, queries and exports (any OS)
