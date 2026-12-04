@@ -48,6 +48,26 @@ public static class HtmlReportBuilder
             sb.AppendLine("</tbody></table>");
         }
 
+        if (result.Crashes is { } crashes)
+        {
+            if (crashes.Dumps.Count > 0)
+            {
+                sb.AppendLine("<h2>Crash dumps</h2>");
+                sb.AppendLine("<table class=\"grid\"><thead><tr><th>Time</th><th>Stop code</th><th>Meaning</th><th>Parameters</th><th>File</th></tr></thead><tbody>");
+                foreach (var d in crashes.Dumps.OrderByDescending(d => d.Time))
+                    sb.AppendLine($"<tr><td>{H(Format.Timestamp(d.Time))}</td><td>{H(d.StopText)}</td><td>{H(d.Stop.Meaning)}</td><td>{H(d.ParameterText)}</td><td>{H(d.Path)}</td></tr>");
+                sb.AppendLine("</tbody></table>");
+            }
+            if (crashes.Changes.Count > 0)
+            {
+                sb.AppendLine("<h2>Software changes in window</h2>");
+                sb.AppendLine("<table class=\"grid\"><thead><tr><th>Time</th><th>Product</th><th>What happened</th></tr></thead><tbody>");
+                foreach (var c in crashes.Changes.OrderByDescending(c => c.Time))
+                    sb.AppendLine($"<tr><td>{H(Format.Timestamp(c.Time))}</td><td>{H(c.Product)}</td><td>{H(c.Message)}</td></tr>");
+                sb.AppendLine("</tbody></table>");
+            }
+        }
+
         sb.AppendLine("<h2>Summary</h2><div class=\"tiles\">");
         foreach (var c in result.Categories)
         {

@@ -214,13 +214,17 @@ public sealed partial class MainViewModel : ObservableObject
                 return HealthCollector.Collect(computer, m.Uptime, ct);
             }, ct);
 
+            var crashTask = Task.Run(() => CrashCollector.Collect(computer, window, DateTime.Now, ct), ct);
+
             var collected = await _collector.CollectAsync(request, progress, ct);
             var machine = await machineTask;
             ProgressText = "Checking disk, update and antivirus health...";
             var health = await healthTask;
+            ProgressText = "Reading crash dumps and Reliability Monitor...";
+            var crashes = await crashTask;
             ProgressText = "Analysing...";
             var analyzer = _analyzer;
-            var result = await Task.Run(() => analyzer.Analyze(collected.Events, machine, window, DateTime.Now, IsElevated, collected.LogStatuses, health), ct);
+            var result = await Task.Run(() => analyzer.Analyze(collected.Events, machine, window, DateTime.Now, IsElevated, collected.LogStatuses, health, crashes), ct);
             ApplyResult(result);
             ProgressText = $"Scan finished at {DateTime.Now:HH:mm:ss}.";
         }
@@ -254,6 +258,10 @@ public sealed partial class MainViewModel : ObservableObject
         Tiles = new ObservableCollection<CategoryTileViewModel>(result.Categories.Select(c => new CategoryTileViewModel(c)));
         TopIssuesLine = result.TopIssuesLine;
         Health = result.Health.Select(h => new HealthItemViewModel(h)).ToList();
+        CrashLines = BuildCrashLines(result);
+        CrashHeader = result.Crashes is { } cr
+            ? $"Crash dumps ({cr.Dumps.Count}) and software changes ({cr.Changes.Count}) in this window"
+            : "";
         OverallStatus = result.OverallStatus;
         SelectedEvent = null;
 
@@ -268,6 +276,29 @@ public sealed partial class MainViewModel : ObservableObject
 
         LoadComparison();
         ApplyFilter();
+    }
+
+    /// <summary>Lines for the "Crash dumps and software changes" panel; empty hides it.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCrashLines))]
+    private IReadOnlyList<string> _crashLines = [];
+
+    public bool HasCrashLines => CrashLines.Count > 0;
+
+    [ObservableProperty]
+    private string _crashHeader = "";
+
+    private static IReadOnlyList<string> BuildCrashLines(TriageResult result)
+    {
+        if (result.Crashes is not { } cr) return [];
+        var lines = new List<string>();
+        foreach (var d in cr.Dumps.OrderByDescending(d => d.Time))
+            lines.Add($"{d.Time:yyyy-MM-dd HH:mm}  Blue screen {d.StopText}: {d.Stop.Meaning}  [{d.FileName}]");
+        foreach (var c in cr.Changes)
+            lines.Add($"{c.Time:yyyy-MM-dd HH:mm}  {c.Product}: {c.Message}");
+        foreach (var n in cr.Notes)
+            lines.Add("Note: " + n);
+        return lines;
     }
 
     private string BaselinePathFor(TriageResult result) => Baseline.DefaultPath(AppPaths.SettingsDirectory, result.Machine.ComputerName);

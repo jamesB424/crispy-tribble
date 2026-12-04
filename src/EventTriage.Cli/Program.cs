@@ -78,11 +78,16 @@ public static class Program
                 ? Task.FromResult<IReadOnlyList<EventTriage.Core.Health.HealthCheck>>([])
                 : Task.Run(async () => HealthCollector.Collect(options.ComputerName, (await machineTask).Uptime, cts.Token));
 
+            var crashTask = options.SkipHealth
+                ? Task.FromResult<EventTriage.Core.Crashes.CrashInsight?>(null)
+                : Task.Run<EventTriage.Core.Crashes.CrashInsight?>(() => CrashCollector.Collect(options.ComputerName, options.Window, DateTime.Now, cts.Token));
+
             var collected = await new EventLogCollector().CollectAsync(request, options.Quiet ? null : progress, cts.Token);
             var machine = await machineTask;
             if (!options.SkipHealth) Info("  Checking disk, update and antivirus health...");
             var health = await healthTask;
-            var result = new TriageAnalyzer(engine).Analyze(collected.Events, machine, options.Window, DateTime.Now, elevated, collected.LogStatuses, health);
+            var crashes = await crashTask;
+            var result = new TriageAnalyzer(engine).Analyze(collected.Events, machine, options.Window, DateTime.Now, elevated, collected.LogStatuses, health, crashes);
 
             BaselineComparison? comparison = null;
             if (options.BaselinePath is { } baselinePath)

@@ -43,6 +43,25 @@ public static class TicketSummaryBuilder
             sb.AppendLine();
         }
 
+        if (result.Crashes is { } crashes && (crashes.Dumps.Count > 0 || crashes.Changes.Count > 0))
+        {
+            if (crashes.Dumps.Count > 0)
+            {
+                sb.AppendLine("Crash dumps:");
+                foreach (var d in crashes.Dumps.OrderByDescending(d => d.Time).Take(5))
+                    sb.AppendLine($"  {Format.Timestamp(d.Time)}  {d.StopText}  ({d.FileName})");
+                if (crashes.Dumps.Count > 5) sb.AppendLine($"  ...and {crashes.Dumps.Count - 5} more");
+            }
+            if (crashes.Changes.Count > 0)
+            {
+                sb.AppendLine("Software changes in window (Reliability Monitor):");
+                foreach (var c in crashes.Changes.OrderByDescending(c => c.Time).Take(8))
+                    sb.AppendLine($"  {c.Text}");
+                if (crashes.Changes.Count > 8) sb.AppendLine($"  ...and {crashes.Changes.Count - 8} more");
+            }
+            sb.AppendLine();
+        }
+
         var hits = result.Categories.Where(c => c.Count > 0).ToList();
         if (hits.Count == 0)
         {

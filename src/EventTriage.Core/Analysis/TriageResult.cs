@@ -37,6 +37,9 @@ public sealed class TriageResult
     /// <summary>Machine health checks (free space, SMART, pending reboot...). Empty if not collected.</summary>
     public IReadOnlyList<HealthCheck> Health { get; init; } = [];
 
+    /// <summary>Crash dumps, stability index and recent software changes. Null if not collected.</summary>
+    public EventTriage.Core.Crashes.CrashInsight? Crashes { get; init; }
+
     public int FlaggedCount => Events.Count(e => e.Flag is not null);
 
     /// <summary>Worst of the event categories and the known health checks.</summary>

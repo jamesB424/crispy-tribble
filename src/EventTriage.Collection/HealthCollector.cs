@@ -188,7 +188,7 @@ public static class HealthCollector
         return HealthEvaluator.Antivirus(defender, products);
     }
 
-    private static List<ManagementBaseObject> Query(string host, string ns, string wql)
+    internal static List<ManagementBaseObject> Query(string host, string ns, string wql)
     {
         var scope = new ManagementScope($@"\\{host}\{ns}", new ConnectionOptions { Timeout = QueryTimeout });
         scope.Connect();
@@ -197,11 +197,11 @@ public static class HealthCollector
         return searcher.Get().Cast<ManagementBaseObject>().ToList();
     }
 
-    private static bool IsWmiFailure(Exception ex) =>
+    internal static bool IsWmiFailure(Exception ex) =>
         ex is ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException
             or TimeoutException or InvalidOperationException or FormatException or InvalidCastException;
 
-    private static string Reason(Exception ex) => ex switch
+    internal static string Reason(Exception ex) => ex switch
     {
         UnauthorizedAccessException => "Access denied",
         ManagementException { ErrorCode: ManagementStatus.InvalidNamespace or ManagementStatus.InvalidClass } => "Not available on this Windows edition",

@@ -15,8 +15,11 @@ public sealed class TriageAnalyzer(RuleEngine engine)
         DateTime collectedAt,
         bool isElevated = false,
         IReadOnlyList<LogCollectionStatus>? logStatuses = null,
-        IReadOnlyList<EventTriage.Core.Health.HealthCheck>? health = null)
+        IReadOnlyList<EventTriage.Core.Health.HealthCheck>? health = null,
+        EventTriage.Core.Crashes.CrashInsight? crashes = null)
     {
+        if (crashes is not null)
+            health = [.. health ?? [], .. EventTriage.Core.Crashes.CrashEvaluator.Checks(crashes)];
         var events = new List<TriageEvent>();
         var ignored = new List<TriageEvent>();
         foreach (var e in collected)
@@ -56,6 +59,7 @@ public sealed class TriageAnalyzer(RuleEngine engine)
             Categories = categories,
             LogStatuses = logStatuses ?? [],
             Health = health ?? [],
+            Crashes = crashes,
             TopIssuesLine = BuildTopIssuesLine(categories, health ?? []),
         };
     }

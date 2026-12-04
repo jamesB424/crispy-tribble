@@ -73,6 +73,24 @@ public static class JsonReportBuilder
                 notSeenSince = comparison.NotSeenSince,
                 healthChanges = comparison.HealthChanges,
             },
+            crashes = result.Crashes is not { } cr ? null : new
+            {
+                stabilityIndex = cr.StabilityIndex,
+                olderDumps = cr.OlderDumpCount,
+                dumps = cr.Dumps.OrderByDescending(d => d.Time).Select(d => new
+                {
+                    time = d.Time,
+                    path = d.Path,
+                    kind = d.Kind,
+                    stopCode = $"0x{d.BugcheckCode:X8}",
+                    name = d.Stop.Name,
+                    meaning = d.Stop.Meaning,
+                    fix = d.Stop.Fix,
+                    parameters = d.Parameters.Select(p => $"0x{p:X}"),
+                }),
+                changes = cr.Changes.OrderByDescending(c => c.Time).Select(c => new { time = c.Time, product = c.Product, source = c.Source, message = c.Message }),
+                notes = cr.Notes,
+            },
             health = result.Health.Select(h => new
             {
                 name = h.Name,

@@ -109,6 +109,18 @@ public class CollectorSmokeTests(ITestOutputHelper output)
     }
 
     [SmokeFact]
+    public void Crash_insight_runs_on_real_windows()
+    {
+        var insight = CrashCollector.Collect(null, TimeWindow.ThirtyDays, DateTime.Now);
+        output.WriteLine($"Dumps checked={insight.DumpsChecked} in window={insight.Dumps.Count} older={insight.OlderDumpCount}");
+        output.WriteLine($"Stability checked={insight.StabilityChecked} index={insight.StabilityIndex} changes={insight.Changes.Count}");
+        foreach (var c in insight.Changes.Take(10)) output.WriteLine("  " + c.Text);
+        foreach (var n in insight.Notes) output.WriteLine("  Note: " + n);
+        var checks = EventTriage.Core.Crashes.CrashEvaluator.Checks(insight);
+        Assert.Contains(checks, c => c.Name == "Blue screens");
+    }
+
+    [SmokeFact]
     public void Machine_info_is_populated()
     {
         var info = MachineInfoProvider.GetLocal();

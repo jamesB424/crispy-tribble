@@ -31,6 +31,10 @@ Built with C# / WPF on .NET 8, MVVM (CommunityToolkit.Mvvm), and `System.Diagnos
   Windows update, antivirus (Defender or a third-party product via Security Center) and uptime. Each is a coloured
   chip on the dashboard (hover for details and a suggested fix), a `Health:` block in the ticket summary, and part of
   the overall red/amber/green.
+- **Crash insight**: reads the header of each blue-screen dump in `C:\Windows\Minidump` (and `MEMORY.DMP`) to show
+  the stop code by name, what it usually means, a suggested fix and the four parameters, without needing WinDbg.
+  Also shows Reliability Monitor's stability index and the software, update and driver installs in the time window,
+  so "the crashes started after X was installed" is easy to spot. Reading dumps needs admin.
 - **Baseline compare**: after a fix, click **Save baseline**. The next scan of that computer shows a banner with what
   happened since (events after the baseline, new kinds of issue marked **New**, issues that recurred, issues not
   seen since, and health checks that changed colour), with an "Only show events since baseline" filter. The
@@ -132,6 +136,14 @@ Publish it with `dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-si
 | Last Windows update | over 35 days | over 60 days | `Win32_QuickFixEngineering` |
 | Antivirus | signatures over 3 days old | over 7 days, or no active antivirus | `MSFT_MpComputerStatus`, `SecurityCenter2` |
 | Uptime | over 30 days | over 90 days | |
+
+| Blue screens | | any crash dump in the time window | `C:\Windows\Minidump\*.dmp`, `MEMORY.DMP` (admin; `\\NAME\ADMIN$` for remote) |
+| Stability index | under 6 | under 3 | `Win32_ReliabilityStabilityMetrics` (Reliability Monitor) |
+
+The crash dump check reads only the dump header (stop code, parameters, time), so it's quick even for a large
+`MEMORY.DMP`. Naming the exact faulting driver needs symbols and a stack walk; for that, open the dump in WinDbg and
+run `!analyze -v`. The software changes list comes from `Win32_ReliabilityRecords` (MSI installs and removals,
+Windows Update installs and failures, driver installs).
 
 A check that can't run (access denied, class missing on that Windows edition, Remote Registry off for a remote
 scan) shows as grey "Unknown" with the reason and never changes the overall colour. `EventTriageCli --no-health`
