@@ -1,0 +1,143 @@
+using EventTriage.Core.Models;
+using EventTriage.Core.Rules;
+
+namespace EventTriage.Tests;
+
+public class RuleEngineTests
+{
+    private static readonly RuleEngine Engine = new(RuleSetLoader.LoadDefault());
+
+    /// <summary>Every rule from the spec, using the provider names Windows actually logs.</summary>
+    [Theory]
+    [InlineData("disk", 7, "System", null, "Disk / storage")]
+    [InlineData("disk", 11, "System", null, "Disk / storage")]
+    [InlineData("disk", 51, "System", null, "Disk / storage")]
+    [InlineData("disk", 153, "System", null, "Disk / storage")]
+    [InlineData("storahci", 129, "System", null, "Disk / storage")]
+    [InlineData("stornvme", 129, "System", null, "Disk / storage")]
+    [InlineData("Ntfs", 55, "System", null, "Disk / storage")]
+    [InlineData("Microsoft-Windows-Ntfs", 98, "System", null, "Disk / storage")]
+    [InlineData("volmgr", 161, "System", null, "Disk / storage")]
+    [InlineData("Microsoft-Windows-Kernel-Power", 41, "System", null, "BSOD / unexpected shutdown")]
+    [InlineData("Microsoft-Windows-WER-SystemErrorReporting", 1001, "System", "BugCheck", "BSOD / unexpected shutdown")]
+    [InlineData("EventLog", 6008, "System", null, "BSOD / unexpected shutdown")]
+    [InlineData("Microsoft-Windows-WHEA-Logger", 17, "System", null, "Hardware errors")]
+    [InlineData("Microsoft-Windows-WHEA-Logger", 18, "System", null, "Hardware errors")]
+    [InlineData("Microsoft-Windows-WHEA-Logger", 19, "System", null, "Hardware errors")]
+    [InlineData("Microsoft-Windows-WHEA-Logger", 47, "System", null, "Hardware errors")]
+    [InlineData("Microsoft-Windows-Security-Auditing", 4625, "Security", null, "Failed logons / lockouts")]
+    [InlineData("Microsoft-Windows-Security-Auditing", 4740, "Security", null, "Failed logons / lockouts")]
+    [InlineData("Service Control Manager", 7000, "System", null, "Service failures")]
+    [InlineData("Service Control Manager", 7001, "System", null, "Service failures")]
+    [InlineData("Service Control Manager", 7023, "System", null, "Service failures")]
+    [InlineData("Service Control Manager", 7031, "System", null, "Service failures")]
+    [InlineData("Service Control Manager", 7034, "System", null, "Service failures")]
+    [InlineData("Application Error", 1000, "Application", null, "App crashes / hangs")]
+    [InlineData("Application Hang", 1002, "Application", null, "App crashes / hangs")]
+    [InlineData("Microsoft-Windows-DNS-Client", 1014, "System", null, "Network / DNS")]
+    [InlineData("Microsoft-Windows-GroupPolicy", 1129, "System", null, "Group Policy")]
+    [InlineData("Microsoft-Windows-GroupPolicy", 1085, "System", null, "Group Policy")]
+    public void Spec_rules_match(string provider, int id, string log, string? legacy, string category)
+    {
+        var match = Engine.Match(TestData.Event(provider, id, log, legacySource: legacy));
+        Assert.NotNull(match);
+        Assert.Equal(category, match!.Category);
+        Assert.False(string.IsNullOrWhiteSpace(match.Explanation));
+    }
+
+    [Theory]
+    [InlineData("disk", 8)] // right source, wrong ID
+    [InlineData("Microsoft-Windows-Kernel-General", 41)] // right ID, wrong source
+    [InlineData("Windows Error Reporting", 1001)] // Application-log WER 1001 is not a bugcheck
+    public void Non_matching_events_are_not_flagged(string provider, int id)
+    {
+        Assert.Null(Engine.Match(TestData.Event(provider, id, log: provider == "Windows Error Reporting" ? "Application" : "System")));
+    }
+
+    [Fact]
+    public void Log_restriction_is_enforced()
+    {
+        // 4625 only counts when it comes from the Security log.
+        Assert.Null(Engine.Match(TestData.Event("Microsoft-Windows-Security-Auditing", 4625, log: "System")));
+    }
+
+    [Theory]
+    [InlineData("Kernel-Power", "Microsoft-Windows-Kernel-Power")]
+    [InlineData("kernel power", "MICROSOFT-WINDOWS-KERNEL-POWER")]
+    [InlineData("DNS Client", "Microsoft-Windows-DNS-Client")]
+    [InlineData("Service Control Manager", "service control manager")]
+    public void Source_names_are_normalised(string a, string b) =>
+        Assert.Equal(SourceName.Normalize(a), SourceName.Normalize(b));
+
+    [Fact]
+    public void Rule_with_no_log_matches_any_log()
+    {
+        var set = RuleSetLoader.Parse("""{ "rules": [ { "source": "MyApp", "eventIds": [42], "category": "Custom" } ] }""");
+        var engine = new RuleEngine(set);
+        Assert.NotNull(engine.Match(TestData.Event("MyApp", 42, log: "Application")));
+        Assert.NotNull(engine.Match(TestData.Event("MyApp", 42, log: "System")));
+    }
+
+    [Fact]
+    public void First_matching_rule_wins()
+    {
+        var set = RuleSetLoader.Parse("""
+            { "rules": [
+              { "source": "disk", "eventIds": [7], "category": "First" },
+              { "source": "disk", "eventIds": [7], "category": "Second" }
+            ] }
+            """);
+        Assert.Equal("First", new RuleEngine(set).Match(TestData.Event("disk", 7))!.Category);
+    }
+
+    [Fact]
+    public void Failed_logon_details_include_account_logon_type_and_ip()
+    {
+        var match = Engine.Match(TestData.FailedLogon());
+        Assert.NotNull(match);
+        Assert.Equal(@"Account CONTOSO\jsmith, logon type 3 (Network), source IP 203.0.113.7, workstation WS-17", match!.Details);
+    }
+
+    [Fact]
+    public void Lockout_details_include_account_and_caller()
+    {
+        var xml = TestData.Xml("Microsoft-Windows-Security-Auditing", 4740,
+            [("TargetUserName", "jsmith"), ("TargetDomainName", "LAPTOP-22"), ("TargetSid", "S-1-5-21-1")]);
+        var match = Engine.Match(TestData.Event("Microsoft-Windows-Security-Auditing", 4740, "Security", EventLevelKind.Information, xml: xml));
+        Assert.Equal("Account jsmith, caller computer LAPTOP-22", match!.Details);
+    }
+
+    [Fact]
+    public void Positional_details_for_application_crash()
+    {
+        var xml = TestData.Xml("Application Error", 1000,
+            [(null, "OUTLOOK.EXE"), (null, "16.0.1"), (null, "0"), (null, "mso20win32client.dll"), (null, "16.0.1"), (null, "0"), (null, "c0000005")]);
+        var match = Engine.Match(TestData.Event("Application Error", 1000, "Application", xml: xml));
+        Assert.Equal("OUTLOOK.EXE crashed in mso20win32client.dll, exception c0000005", match!.Details);
+    }
+
+    [Fact]
+    public void Missing_or_malformed_xml_still_matches_without_details()
+    {
+        var match = Engine.Match(TestData.Event("Microsoft-Windows-Security-Auditing", 4625, "Security", xml: "<Event><broken"));
+        Assert.NotNull(match);
+        Assert.Null(match!.Details);
+    }
+
+    [Fact]
+    public void Security_event_ids_come_from_rules()
+    {
+        Assert.Equal([4625, 4740], Engine.EventIdsForLog("Security"));
+        Assert.Contains(19, Engine.EventIdsForLog("System"));
+        Assert.Contains(1000, Engine.EventIdsForLog("Application"));
+    }
+
+    [Fact]
+    public void Apply_flags_events_in_place()
+    {
+        var events = new[] { TestData.Event("disk", 7), TestData.Event("SomethingElse", 1) };
+        Assert.Equal(1, Engine.Apply(events));
+        Assert.NotNull(events[0].Flag);
+        Assert.Null(events[1].Flag);
+    }
+}

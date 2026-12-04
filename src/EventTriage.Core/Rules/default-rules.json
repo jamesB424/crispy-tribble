@@ -1,0 +1,187 @@
+{
+  // EventTriage known-culprit rules.
+  // Each rule: source or sources, eventIds, optional log, category, severity (Low/Medium/High/Critical),
+  // title, explanation, optional details template, optional escalateAtCount. See README for details.
+  "categoryOrder": [
+    "Disk / storage",
+    "BSOD / unexpected shutdown",
+    "Hardware errors",
+    "Failed logons / lockouts",
+    "Service failures",
+    "App crashes / hangs",
+    "Network / DNS",
+    "Group Policy"
+  ],
+  "rules": [
+    {
+      "source": "disk", "eventIds": [7], "log": "System",
+      "category": "Disk / storage", "severity": "Critical",
+      "title": "Bad block on disk",
+      "explanation": "The disk reported a bad block. The drive is likely failing: check SMART status, back up data now, and plan a replacement.",
+      "details": "Device {#0}"
+    },
+    {
+      "source": "disk", "eventIds": [11], "log": "System",
+      "category": "Disk / storage", "severity": "High",
+      "title": "Disk controller error",
+      "explanation": "The driver detected a controller error. Check the SATA/NVMe cable or slot, controller drivers and firmware, and the drive's health.",
+      "details": "Device {#0}"
+    },
+    {
+      "source": "disk", "eventIds": [51], "log": "System",
+      "category": "Disk / storage", "severity": "High",
+      "title": "Paging error on disk",
+      "explanation": "An error happened while paging to disk. Often a failing drive, loose cable, or a removable drive pulled while in use.",
+      "details": "Device {#0}"
+    },
+    {
+      "source": "disk", "eventIds": [153], "log": "System",
+      "category": "Disk / storage", "severity": "Medium",
+      "title": "Disk I/O retried",
+      "explanation": "Disk I/O had to be retried. Occasional retries can be harmless; frequent ones point to a failing drive, cable, or storage driver problem.",
+      "details": "Device {#0}"
+    },
+    {
+      "sources": [ "storahci", "stornvme" ], "eventIds": [129], "log": "System",
+      "category": "Disk / storage", "severity": "Medium",
+      "title": "Storage device reset",
+      "explanation": "The storage controller reset an unresponsive drive. Causes include drive firmware, storage drivers, power management (try disabling link power management), or a failing drive.",
+      "details": "{#0}", "escalateAtCount": 10
+    },
+    {
+      "source": "Ntfs", "eventIds": [55], "log": "System",
+      "category": "Disk / storage", "severity": "Critical",
+      "title": "File system corruption",
+      "explanation": "NTFS found corruption on a volume. Run chkdsk /scan (or chkdsk /f at reboot) and check the drive's health.",
+      "details": "Volume {DriveName}"
+    },
+    {
+      "source": "Ntfs", "eventIds": [98], "log": "System",
+      "category": "Disk / storage", "severity": "High",
+      "title": "Volume needs chkdsk",
+      "explanation": "A volume is flagged as needing a chkdsk repair. Schedule chkdsk and check the drive's health.",
+      "details": "Volume {DriveName}"
+    },
+    {
+      "source": "volmgr", "eventIds": [161], "log": "System",
+      "category": "Disk / storage", "severity": "Medium",
+      "title": "Crash dump creation failed",
+      "explanation": "Windows could not write a crash dump. Usually the page file is too small, missing, or on another drive. Without dumps, BSODs are hard to diagnose."
+    },
+    {
+      "source": "Kernel-Power", "eventIds": [41], "log": "System",
+      "category": "BSOD / unexpected shutdown", "severity": "High",
+      "title": "Unexpected restart",
+      "explanation": "The PC rebooted without shutting down cleanly. Bugcheck code 0 usually means power loss, a held power button, or a hard hang; a non-zero code means a BSOD.",
+      "details": "Bugcheck code {BugcheckCode}"
+    },
+    {
+      "sources": [ "BugCheck", "Microsoft-Windows-WER-SystemErrorReporting" ], "eventIds": [1001], "log": "System",
+      "category": "BSOD / unexpected shutdown", "severity": "Critical",
+      "title": "Blue screen (BSOD)",
+      "explanation": "The computer recovered from a bugcheck (blue screen). Look up the stop code and analyse the dump file to find the driver or hardware at fault.",
+      "details": "Stop code {param1}, dump {param2}"
+    },
+    {
+      "source": "EventLog", "eventIds": [6008], "log": "System",
+      "category": "BSOD / unexpected shutdown", "severity": "High",
+      "title": "Unexpected shutdown",
+      "explanation": "The previous shutdown was unexpected (power loss, crash, or forced power-off). Check for matching Kernel-Power 41 or BugCheck events.",
+      "details": "Previous shutdown at {#0} on {#1}"
+    },
+    {
+      "source": "WHEA-Logger", "eventIds": [18], "log": "System",
+      "category": "Hardware errors", "severity": "Critical",
+      "title": "Fatal hardware error",
+      "explanation": "A fatal hardware error (machine check) was reported, often CPU, memory, or motherboard. Check BIOS/firmware updates, overclocking, and run hardware diagnostics."
+    },
+    {
+      "source": "WHEA-Logger", "eventIds": [17, 19, 47], "log": "System",
+      "category": "Hardware errors", "severity": "Medium",
+      "title": "Corrected hardware error",
+      "explanation": "The hardware corrected an error (PCIe, CPU, or memory). Occasional ones are tolerable; a steady stream points to failing hardware, a bad PCIe device, or firmware that needs updating.",
+      "escalateAtCount": 20
+    },
+    {
+      "source": "Microsoft-Windows-Security-Auditing", "eventIds": [4625], "log": "Security",
+      "category": "Failed logons / lockouts", "severity": "Medium",
+      "title": "Failed logon",
+      "explanation": "Someone failed to log on. A few are normal typos; many in a short time, or from unknown IPs, can mean brute forcing or a stale saved password on a device or service.",
+      "details": "Account {TargetDomainName}\\{TargetUserName}, logon type {LogonType|logonType}, source IP {IpAddress}, workstation {WorkstationName}",
+      "escalateAtCount": 10
+    },
+    {
+      "source": "Microsoft-Windows-Security-Auditing", "eventIds": [4740], "log": "Security",
+      "category": "Failed logons / lockouts", "severity": "High",
+      "title": "Account locked out",
+      "explanation": "A user account was locked out after too many bad passwords. Check the caller computer for stale saved credentials (mapped drives, phones, services).",
+      "details": "Account {TargetUserName}, caller computer {TargetDomainName}"
+    },
+    {
+      "source": "Service Control Manager", "eventIds": [7000], "log": "System",
+      "category": "Service failures", "severity": "Medium",
+      "title": "Service failed to start",
+      "explanation": "A service failed to start. Check the service's account/password, its executable path, and whether the software is still installed.",
+      "details": "Service {param1}: {param2}"
+    },
+    {
+      "source": "Service Control Manager", "eventIds": [7001], "log": "System",
+      "category": "Service failures", "severity": "Medium",
+      "title": "Service dependency failed",
+      "explanation": "A service could not start because a service it depends on failed. Fix the dependency first.",
+      "details": "Service {param1} depends on {param2}"
+    },
+    {
+      "source": "Service Control Manager", "eventIds": [7023], "log": "System",
+      "category": "Service failures", "severity": "Medium",
+      "title": "Service terminated with error",
+      "explanation": "A service stopped with an error. Check the application's own logs and that its configuration is valid.",
+      "details": "Service {param1}: {param2}"
+    },
+    {
+      "source": "Service Control Manager", "eventIds": [7031, 7034], "log": "System",
+      "category": "Service failures", "severity": "Medium",
+      "title": "Service crashed",
+      "explanation": "A service terminated unexpectedly. Repeated crashes usually mean a software bug, corrupt install, or a conflicting security product.",
+      "details": "Service {param1} (count {param2})",
+      "escalateAtCount": 10
+    },
+    {
+      "source": "Application Error", "eventIds": [1000], "log": "Application",
+      "category": "App crashes / hangs", "severity": "Low",
+      "title": "Application crash",
+      "explanation": "An application crashed. Note the faulting module: a third-party DLL points to an add-in or plugin, ntdll/KERNELBASE often to the app itself or corrupt system files.",
+      "details": "{#0} crashed in {#3}, exception {#6}",
+      "escalateAtCount": 10
+    },
+    {
+      "source": "Application Hang", "eventIds": [1002], "log": "Application",
+      "category": "App crashes / hangs", "severity": "Low",
+      "title": "Application hang",
+      "explanation": "An application stopped responding and was closed. Frequent hangs can point to slow storage, network shares, add-ins, or low memory.",
+      "details": "{#0} stopped responding",
+      "escalateAtCount": 10
+    },
+    {
+      "source": "DNS Client", "eventIds": [1014], "log": "System",
+      "category": "Network / DNS", "severity": "Low",
+      "title": "DNS name resolution timeout",
+      "explanation": "No DNS server answered in time. Check the DNS servers configured on the NIC, VPN state, and network connectivity.",
+      "details": "Name {QueryName}",
+      "escalateAtCount": 25
+    },
+    {
+      "source": "GroupPolicy", "eventIds": [1129], "log": "System",
+      "category": "Group Policy", "severity": "Medium",
+      "title": "Group Policy: no domain controller",
+      "explanation": "Group Policy processing failed because the PC could not reach a domain controller. Check network/VPN, DNS (must point at AD DNS), and the secure channel."
+    },
+    {
+      "source": "GroupPolicy", "eventIds": [1085], "log": "System",
+      "category": "Group Policy", "severity": "Medium",
+      "title": "Group Policy extension failed",
+      "explanation": "A Group Policy client-side extension failed to apply settings. The details name the extension; check the matching policy and the GroupPolicy operational log.",
+      "details": "{CSEExtensionName}: {ErrorDescription}"
+    }
+  ]
+}

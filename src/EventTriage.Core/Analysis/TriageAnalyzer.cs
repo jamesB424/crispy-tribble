@@ -1,0 +1,122 @@
+using EventTriage.Core.Models;
+using EventTriage.Core.Rules;
+
+namespace EventTriage.Core.Analysis;
+
+/// <summary>Applies rules, groups events by source and builds the dashboard summary.</summary>
+public sealed class TriageAnalyzer(RuleEngine engine)
+{
+    public RuleEngine Engine { get; } = engine;
+
+    public TriageResult Analyze(
+        IEnumerable<TriageEvent> collected,
+        MachineInfo machine,
+        TimeWindow window,
+        DateTime collectedAt,
+        bool isElevated = false,
+        IReadOnlyList<LogCollectionStatus>? logStatuses = null)
+    {
+        var events = new List<TriageEvent>();
+        foreach (var e in collected)
+        {
+            e.Flag = Engine.Match(e);
+            // Rule IDs are collected at any level (e.g. WHEA 19 is a Warning), so drop non-error events
+            // that turned out not to match a rule; they'd only be noise.
+            if (e.Flag is not null || e.Level is EventLevelKind.Critical or EventLevelKind.Error)
+                events.Add(e);
+        }
+
+        var groups = events
+            .GroupBy(e => e.DisplaySource, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new EventGroup(g.First().DisplaySource, g.ToList()))
+            .OrderByDescending(g => g.HighestRuleSeverity ?? 0)
+            .ThenBy(g => g.HighestLevel)
+            .ThenByDescending(g => g.Count)
+            .ThenBy(g => g.Source, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var categories = BuildCategories(events);
+
+        return new TriageResult
+        {
+            Machine = machine,
+            Window = window,
+            CollectedAt = collectedAt,
+            IsElevated = isElevated,
+            Events = events,
+            Groups = groups,
+            Categories = categories,
+            LogStatuses = logStatuses ?? [],
+            TopIssuesLine = BuildTopIssuesLine(categories),
+        };
+    }
+
+    public IReadOnlyList<CategorySummary> BuildCategories(IReadOnlyList<TriageEvent> events)
+    {
+        var flagged = events.Where(e => e.Flag is not null).ToList();
+        var list = new List<CategorySummary>();
+
+        foreach (var category in Engine.RuleSet.Categories)
+        {
+            var inCategory = flagged.Where(e => string.Equals(e.Flag!.Category, category, StringComparison.OrdinalIgnoreCase)).ToList();
+            var issues = inCategory
+                .GroupBy(e => e.Flag!.Rule)
+                .Select(g =>
+                {
+                    var rule = g.Key;
+                    return new IssueSummary
+                    {
+                        Rule = rule,
+                        Count = g.Count(),
+                        LastSeen = g.Max(e => e.TimeCreated),
+                        Escalated = rule.EscalateAtCount is int n && g.Count() >= n,
+                        TopDetails = g.Where(e => !string.IsNullOrWhiteSpace(e.Flag!.Details))
+                            .GroupBy(e => e.Flag!.Details!, StringComparer.OrdinalIgnoreCase)
+                            .Select(d => (d.Key, d.Count()))
+                            .OrderByDescending(d => d.Item2).ThenBy(d => d.Key, StringComparer.OrdinalIgnoreCase)
+                            .ToList(),
+                    };
+                })
+                .OrderByDescending(i => i.EffectiveSeverity)
+                .ThenByDescending(i => i.Count)
+                .ToList();
+
+            RuleSeverity? highest = issues.Count > 0 ? issues.Max(i => i.EffectiveSeverity) : null;
+            list.Add(new CategorySummary
+            {
+                Category = category,
+                Count = inCategory.Count,
+                LastSeen = inCategory.Count > 0 ? inCategory.Max(e => e.TimeCreated) : null,
+                HighestSeverity = highest,
+                Status = StatusFor(highest),
+                Issues = issues,
+            });
+        }
+
+        return list;
+    }
+
+    /// <summary>No hits is green, Low/Medium is amber, High/Critical (or an escalated rule) is red.</summary>
+    public static StatusColor StatusFor(RuleSeverity? highest) => highest switch
+    {
+        null => StatusColor.Green,
+        RuleSeverity.High or RuleSeverity.Critical => StatusColor.Red,
+        _ => StatusColor.Amber,
+    };
+
+    /// <summary>e.g. "Top issues: Blue screen (BSOD) x2, Bad block on disk x14, Failed logon x37".</summary>
+    public static string BuildTopIssuesLine(IReadOnlyList<CategorySummary> categories, int max = 3)
+    {
+        var top = categories
+            .SelectMany(c => c.Issues)
+            .OrderByDescending(i => i.EffectiveSeverity)
+            .ThenByDescending(i => i.Count)
+            .Take(max)
+            .Select(i => $"{i.Title} x{i.Count}")
+            .ToList();
+
+        return top.Count == 0
+            ? "No known issues found."
+            : "Top issues: " + string.Join(", ", top);
+    }
+}

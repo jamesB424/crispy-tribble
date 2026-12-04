@@ -1,0 +1,121 @@
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using EventTriage.Core.Models;
+
+namespace EventTriage.Core.Rules;
+
+/// <summary>Thrown when rules.json can't be parsed or fails validation.</summary>
+public sealed class RuleSetException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>Loads and validates rules.json.</summary>
+public static class RuleSetLoader
+{
+    public const string DefaultFileName = "rules.json";
+
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    public static RuleSet Parse(string json)
+    {
+        RuleSet? set;
+        try
+        {
+            set = JsonSerializer.Deserialize<RuleSet>(json, Options);
+        }
+        catch (JsonException ex)
+        {
+            var where = ex.LineNumber is long line ? $" (line {line + 1}, position {ex.BytePositionInLine + 1})" : "";
+            throw new RuleSetException($"rules.json is not valid JSON{where}: {ex.Message}", ex);
+        }
+
+        if (set is null)
+            throw new RuleSetException("rules.json is empty.");
+
+        Validate(set);
+        return set;
+    }
+
+    public static RuleSet LoadFile(string path)
+    {
+        string json;
+        try
+        {
+            json = File.ReadAllText(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new RuleSetException($"Could not read {path}: {ex.Message}", ex);
+        }
+        return Parse(json);
+    }
+
+    /// <summary>The rules compiled into the app, used as a fallback.</summary>
+    public static string LoadDefaultJson()
+    {
+        var asm = typeof(RuleSetLoader).Assembly;
+        using var stream = asm.GetManifestResourceStream("EventTriage.Core.default-rules.json")
+            ?? throw new InvalidOperationException("Embedded default rules are missing.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    public static RuleSet LoadDefault() => Parse(LoadDefaultJson());
+
+    /// <summary>
+    /// Loads rules from <paramref name="path"/>. If the file is missing it is created from the defaults;
+    /// if it is invalid the defaults are used and <paramref name="warning"/> explains why.
+    /// </summary>
+    public static RuleSet LoadOrDefault(string path, out string? warning)
+    {
+        warning = null;
+        if (!File.Exists(path))
+        {
+            try
+            {
+                File.WriteAllText(path, LoadDefaultJson());
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                warning = $"{Path.GetFileName(path)} was not found and could not be created ({ex.Message}). Using built-in rules.";
+            }
+            return LoadDefault();
+        }
+
+        try
+        {
+            return LoadFile(path);
+        }
+        catch (RuleSetException ex)
+        {
+            warning = $"{ex.Message} Using built-in rules instead.";
+            return LoadDefault();
+        }
+    }
+
+    public static void Validate(RuleSet set)
+    {
+        var problems = new List<string>();
+        for (var i = 0; i < set.Rules.Count; i++)
+        {
+            var r = set.Rules[i];
+            var label = $"Rule #{i + 1}" + (string.IsNullOrWhiteSpace(r.Title) ? "" : $" ({r.Title})");
+            if (!r.AllSources.Any()) problems.Add($"{label}: needs \"source\" or \"sources\".");
+            if (r.EventIds is null || r.EventIds.Count == 0) problems.Add($"{label}: needs at least one entry in \"eventIds\".");
+            if (string.IsNullOrWhiteSpace(r.Category)) problems.Add($"{label}: needs a \"category\".");
+            if (!Enum.IsDefined(r.Severity)) problems.Add($"{label}: \"severity\" must be Low, Medium, High or Critical.");
+            if (r.EscalateAtCount is <= 0) problems.Add($"{label}: \"escalateAtCount\" must be greater than 0.");
+        }
+
+        if (problems.Count > 0)
+            throw new RuleSetException("rules.json has problems: " + string.Join(" ", problems));
+    }
+
+    public static string Serialize(RuleSet set) => JsonSerializer.Serialize(set, Options);
+}

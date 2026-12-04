@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Platform-neutral: models, rule engine, grouping, XPath building, exporters. Fully unit-testable. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>EventTriage.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Built-in default rules, used if rules.json next to the exe is missing or invalid. -->
+    <EmbeddedResource Include="Rules\default-rules.json" LogicalName="EventTriage.Core.default-rules.json" />
+  </ItemGroup>
+</Project>
