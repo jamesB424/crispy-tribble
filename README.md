@@ -65,3 +65,7 @@ The **[full guide](docs/guide.md)** covers everything else:
 [editing rules](docs/guide.md#adding-and-editing-rules),
 [building from source](docs/guide.md#build-and-run) and
 [troubleshooting](docs/guide.md#troubleshooting).
+
+## License
+
+[MIT](LICENSE)
