@@ -76,5 +76,7 @@ jobs:
           - ``EventTriage.exe`` / ``rules.json`` on their own, if you just want the app.
 
           Windows SmartScreen may ask you to confirm the first run ("More info" > "Run anyway").
+
+          About EventTriage, and its code signing policy: https://biancolabs.org/#code-signing-policy
           "@
           gh release create $tag (Get-ChildItem out).FullName --target "${{ github.sha }}" --title "EventTriage ${{ steps.v.outputs.version }}" --notes $notes
