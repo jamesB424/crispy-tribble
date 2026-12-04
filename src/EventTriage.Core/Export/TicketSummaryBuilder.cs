@@ -7,7 +7,8 @@ namespace EventTriage.Core.Export;
 /// <summary>Plain-text summary formatted to paste into a PSA ticket.</summary>
 public static class TicketSummaryBuilder
 {
-    public static string Build(TriageResult result, int maxDetailsPerIssue = 3, bool includeFixes = true)
+    public static string Build(TriageResult result, int maxDetailsPerIssue = 3, bool includeFixes = true,
+        EventTriage.Core.Baselines.BaselineComparison? comparison = null)
     {
         var sb = new StringBuilder();
         var m = result.Machine;
@@ -20,6 +21,12 @@ public static class TicketSummaryBuilder
         sb.AppendLine($"Time window: {result.Window.Label} (to {Format.Timestamp(result.CollectedAt)})");
         sb.AppendLine($"Overall:     {StatusWord(result.OverallStatus)}. {result.TopIssuesLine}");
         sb.AppendLine();
+
+        if (comparison is not null)
+        {
+            foreach (var line in comparison.SummaryLines()) sb.AppendLine(line);
+            sb.AppendLine();
+        }
 
         if (result.Health.Count > 0)
         {

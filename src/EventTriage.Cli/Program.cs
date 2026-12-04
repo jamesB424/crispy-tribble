@@ -1,5 +1,6 @@
 using System.Text;
 using EventTriage.Collection;
+using EventTriage.Core.Baselines;
 using EventTriage.Core.Analysis;
 using EventTriage.Core.Cli;
 using EventTriage.Core.Export;
@@ -83,13 +84,26 @@ public static class Program
             var health = await healthTask;
             var result = new TriageAnalyzer(engine).Analyze(collected.Events, machine, options.Window, DateTime.Now, elevated, collected.LogStatuses, health);
 
+            BaselineComparison? comparison = null;
+            if (options.BaselinePath is { } baselinePath)
+            {
+                comparison = new BaselineComparison(Baseline.Load(baselinePath), result);
+                Info(comparison.Headline);
+            }
+
             var output = options.Format switch
             {
-                OutputFormat.Json => JsonReportBuilder.Build(result, options.IncludeAllEvents),
+                OutputFormat.Json => JsonReportBuilder.Build(result, options.IncludeAllEvents, comparison),
                 OutputFormat.Csv => CsvExporter.Build(result),
                 OutputFormat.Html => HtmlReportBuilder.Build(result),
-                _ => TicketSummaryBuilder.Build(result),
+                _ => TicketSummaryBuilder.Build(result, comparison: comparison),
             };
+
+            if (options.SaveBaselinePath is { } savePath)
+            {
+                Baseline.From(result).Save(savePath);
+                Info($"Baseline saved to {Path.GetFullPath(savePath)}");
+            }
 
             if (options.OutputPath is { } path)
             {
@@ -121,9 +135,14 @@ public static class Program
             Console.Error.WriteLine(ex.Message);
             return CliOptions.ExitCodes.BadArguments;
         }
+        catch (FormatException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return CliOptions.ExitCodes.BadArguments;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine($"Could not write output: {ex.Message}");
+            Console.Error.WriteLine($"File error: {ex.Message}");
             return CliOptions.ExitCodes.ScanFailed;
         }
     }

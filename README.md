@@ -31,6 +31,11 @@ Built with C# / WPF on .NET 8, MVVM (CommunityToolkit.Mvvm), and `System.Diagnos
   Windows update, antivirus (Defender or a third-party product via Security Center) and uptime. Each is a coloured
   chip on the dashboard (hover for details and a suggested fix), a `Health:` block in the ticket summary, and part of
   the overall red/amber/green.
+- **Baseline compare**: after a fix, click **Save baseline**. The next scan of that computer shows a banner with what
+  happened since (events after the baseline, new kinds of issue marked **New**, issues that recurred, issues not
+  seen since, and health checks that changed colour), with an "Only show events since baseline" filter. The
+  ticket summary includes the comparison. Baselines are saved per computer under
+  `%LOCALAPPDATA%\EventTriage\baselines\`.
 - **Copy summary for ticket** (Ctrl+Shift+C): computer name, OS build, uptime, time window, and flagged issues with
   counts and last-seen times, as plain text.
 - **Export** all results to CSV, or to a standalone HTML report (no scripts or external files).
@@ -90,7 +95,7 @@ from an RMM script, a scheduled task, or PowerShell when you can't (or don't wan
 
 ```
 EventTriageCli.exe [-c NAME] [-w 1h|24h|7d|30d] [-f text|json|csv|html] [-o PATH] [-r rules.json]
-                   [--all-events] [--exit-zero] [-q]
+                   [--baseline PATH] [--save-baseline PATH] [--no-health] [--all-events] [--exit-zero] [-q]
 ```
 
 - Default output is the same plain-text ticket summary as "Copy summary for ticket", on standard output.
@@ -100,10 +105,16 @@ EventTriageCli.exe [-c NAME] [-w 1h|24h|7d|30d] [-f text|json|csv|html] [-o PATH
 - **Exit codes:** `0` green, `1` amber, `2` red, `3` scan failed (e.g. remote unreachable), `4` bad arguments.
   An RMM monitor can alert on exit code 2. Use `--exit-zero` if your tool treats any non-zero exit as a failure.
 - Run elevated (RMM agents usually run as SYSTEM) to include the Security log.
+- `--save-baseline PATH` saves this scan as a baseline; `--baseline PATH` adds a "Since baseline" section to the text
+  and JSON output (new kinds of issue, recurring issues, issues not seen since, health changes). Both can be used
+  in the same run to compare with the last scan and then roll the baseline forward.
 
 ```powershell
 # RMM script: attach the summary to the ticket and alert on red
 .\EventTriageCli.exe -q > summary.txt; if ($LASTEXITCODE -eq 2) { exit 1001 }
+# Did the fix hold? Save a baseline now, compare next week
+.\EventTriageCli.exe -q --save-baseline C:\Temp\pc01-base.json
+.\EventTriageCli.exe -q --baseline C:\Temp\pc01-base.json
 # JSON for a dashboard
 .\EventTriageCli.exe -f json -w 7d -o C:\Temp\triage.json
 ```

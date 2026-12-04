@@ -71,6 +71,10 @@ jobs:
           if (-not $r.computer -or -not $r.categories) { throw "JSON output is missing fields" }
           $text = (& $exe --quiet --exit-zero | Out-String)
           if ($LASTEXITCODE -ne 0 -or $text -notmatch 'EventTriage summary') { throw "Text output check failed" }
+          & $exe --quiet --exit-zero --save-baseline base.json | Out-Null
+          if (-not (Test-Path base.json)) { throw "--save-baseline did not write a file" }
+          $cmp = (& $exe --quiet --exit-zero --baseline base.json | Out-String)
+          if ($cmp -notmatch 'Since baseline') { throw "--baseline output has no comparison" }
           & $exe --window 2h 2>$null
           if ($LASTEXITCODE -ne 4) { throw "Bad arguments should exit 4, got $LASTEXITCODE" }
           Write-Output "::notice title=CLI run::exit=$code overall=$($r.overall) flagged=$($r.flaggedCount) harmlessHidden=$($r.harmlessHidden) categories=$(@($r.categories).Count)"

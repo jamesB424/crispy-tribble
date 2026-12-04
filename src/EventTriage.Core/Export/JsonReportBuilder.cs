@@ -20,7 +20,8 @@ public static class JsonReportBuilder
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static string Build(TriageResult result, bool includeAllEvents = false)
+    public static string Build(TriageResult result, bool includeAllEvents = false,
+        EventTriage.Core.Baselines.BaselineComparison? comparison = null)
     {
         var m = result.Machine;
         var events = result.Events.Where(e => includeAllEvents || e.Flag is not null)
@@ -63,6 +64,15 @@ public static class JsonReportBuilder
                     details = i.TopDetails.Select(d => new { text = d.Detail, count = d.Count }),
                 }),
             }),
+            baseline = comparison is null ? null : new
+            {
+                savedAt = comparison.Baseline.SavedAt,
+                eventsSince = comparison.SinceBaseline.Count,
+                newKinds = comparison.NewKinds.Select(n => new { label = n.Label, count = n.Count, flagged = n.Flagged }),
+                recurring = comparison.Recurring.Select(r => new { label = r.Label, count = r.Count }),
+                notSeenSince = comparison.NotSeenSince,
+                healthChanges = comparison.HealthChanges,
+            },
             health = result.Health.Select(h => new
             {
                 name = h.Name,

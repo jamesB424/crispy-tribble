@@ -17,6 +17,8 @@ public sealed record CliOptions
     public bool Quiet { get; init; }
     public bool ShowHelp { get; init; }
     public bool SkipHealth { get; init; }
+    public string? BaselinePath { get; init; }
+    public string? SaveBaselinePath { get; init; }
 
     public const string Usage = """
         EventTriageCli - Windows event log triage for scripts and RMM tools
@@ -29,6 +31,8 @@ public sealed record CliOptions
           -o, --output PATH       Write to a file instead of standard output
           -r, --rules PATH        rules.json to use (default: next to the exe, else built-in rules)
               --all-events        JSON: include every event, not just flagged ones
+              --baseline PATH     Compare with a saved baseline: what happened since, what's new, what's gone
+              --save-baseline PATH  Save this scan as a baseline (e.g. right after a fix)
               --no-health         Skip the disk/update/antivirus health checks (faster)
               --exit-zero         Always exit 0 when the scan succeeds
           -q, --quiet             No progress messages on standard error
@@ -91,6 +95,16 @@ public sealed record CliOptions
                     break;
                 case "--all-events":
                     o = o with { IncludeAllEvents = true };
+                    break;
+                case "--baseline":
+                    var b = Value();
+                    if (b is null) { error = $"{arg} needs a file path."; return null; }
+                    o = o with { BaselinePath = b };
+                    break;
+                case "--save-baseline":
+                    var sb = Value();
+                    if (sb is null) { error = $"{arg} needs a file path."; return null; }
+                    o = o with { SaveBaselinePath = sb };
                     break;
                 case "--no-health":
                     o = o with { SkipHealth = true };

@@ -7,8 +7,17 @@ using EventTriage.Core.Models;
 namespace EventTriage.App.ViewModels;
 
 /// <summary>One event row and the detail pane.</summary>
-public sealed class EventViewModel(TriageEvent model)
+public sealed class EventViewModel(TriageEvent model) : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
 {
+    private bool _isNewKind;
+
+    /// <summary>Happened after the saved baseline and is a kind of event/issue the baseline never saw.</summary>
+    public bool IsNewKind
+    {
+        get => _isNewKind;
+        set => SetProperty(ref _isNewKind, value);
+    }
+
     private string? _prettyXml;
 
     public TriageEvent Model { get; } = model;

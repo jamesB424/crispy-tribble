@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using EventTriage.App.Services;
 using EventTriage.Collection;
 using EventTriage.Core.Analysis;
+using EventTriage.Core.Baselines;
 using EventTriage.Core.Export;
 using EventTriage.Core.Models;
 using EventTriage.Core.Rules;
@@ -47,7 +48,7 @@ public sealed partial class MainViewModel : ObservableObject
     private TimeWindow _selectedWindow = TimeWindow.OneDay;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ReloadRulesCommand), nameof(CopySummaryCommand), nameof(ExportCsvCommand), nameof(ExportHtmlCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ReloadRulesCommand), nameof(CopySummaryCommand), nameof(ExportCsvCommand), nameof(ExportHtmlCommand), nameof(SaveBaselineCommand))]
     private bool _isBusy;
 
     [ObservableProperty]
@@ -67,7 +68,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasResult))]
-    [NotifyCanExecuteChangedFor(nameof(CopySummaryCommand), nameof(ExportCsvCommand), nameof(ExportHtmlCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CopySummaryCommand), nameof(ExportCsvCommand), nameof(ExportHtmlCommand), nameof(SaveBaselineCommand))]
     private TriageResult? _result;
 
     [ObservableProperty]
@@ -103,6 +104,18 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _flaggedOnly;
+
+    /// <summary>Comparison with the saved baseline for this computer, if there is one.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasBaseline))]
+    private BaselineComparison? _comparison;
+
+    [ObservableProperty]
+    private bool _sinceBaselineOnly;
+
+    public bool HasBaseline => Comparison is not null;
+
+    partial void OnSinceBaselineOnlyChanged(bool value) => ApplyFilter();
 
     /// <summary>Include events hidden by the known-harmless list.</summary>
     [ObservableProperty]
@@ -253,7 +266,70 @@ public sealed partial class MainViewModel : ObservableObject
             .ToList();
         LogWarning = problems.Count > 0 ? string.Join(" ", problems) : null;
 
+        LoadComparison();
         ApplyFilter();
+    }
+
+    private string BaselinePathFor(TriageResult result) => Baseline.DefaultPath(AppPaths.SettingsDirectory, result.Machine.ComputerName);
+
+    /// <summary>Looks for a saved baseline for the scanned computer and compares.</summary>
+    private void LoadComparison()
+    {
+        Comparison = null;
+        if (Result is null) return;
+        var path = BaselinePathFor(Result);
+        if (!File.Exists(path))
+        {
+            SinceBaselineOnly = false;
+            return;
+        }
+        try
+        {
+            Comparison = new BaselineComparison(Baseline.Load(path), Result);
+            foreach (var vm in _eventVms.Values) vm.IsNewKind = Comparison.IsNewKind(vm.Model);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
+        {
+            LogWarning = $"Saved baseline couldn't be read ({ex.Message}). Save a new one.";
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExport))]
+    private void SaveBaseline()
+    {
+        if (Result is null) return;
+        var path = BaselinePathFor(Result);
+        try
+        {
+            Baseline.From(Result).Save(path);
+            LoadComparison();
+            ApplyFilter();
+            ProgressText = $"Baseline saved for {Result.Machine.ComputerName}. Scan again later to see what's happened since.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _ui.ShowError("Save baseline", $"Could not save {path}:\n{ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private void ClearBaseline()
+    {
+        if (Result is null) return;
+        try
+        {
+            File.Delete(BaselinePathFor(Result));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _ui.ShowError("Clear baseline", ex.Message);
+            return;
+        }
+        foreach (var vm in _eventVms.Values) vm.IsNewKind = false;
+        Comparison = null;
+        SinceBaselineOnly = false;
+        ApplyFilter();
+        ProgressText = "Baseline cleared.";
     }
 
     /// <summary>Rebuilds the visible groups from the current filters, keeping expanded groups expanded.</summary>
@@ -296,10 +372,12 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var terms = (SearchText ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var flaggedOnly = FlaggedOnly;
-        if (categories.Count == 0 && terms.Length == 0 && !flaggedOnly) return null;
+        var comparison = SinceBaselineOnly ? Comparison : null;
+        if (categories.Count == 0 && terms.Length == 0 && !flaggedOnly && comparison is null) return null;
 
         return e =>
             (!flaggedOnly || e.IsFlagged) &&
+            (comparison is null || comparison.IsNew(e.Model)) &&
             (categories.Count == 0 || (e.Category is not null && categories.Contains(e.Category))) &&
             terms.All(e.Matches); // every word must match somewhere
     }
@@ -327,6 +405,7 @@ public sealed partial class MainViewModel : ObservableObject
         _searchDebounce?.Cancel();
         SearchText = "";
         FlaggedOnly = false;
+        SinceBaselineOnly = false;
         ApplyFilter();
     }
 
@@ -366,7 +445,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void CopySummary()
     {
         if (Result is null) return;
-        var text = TicketSummaryBuilder.Build(Result);
+        var text = TicketSummaryBuilder.Build(Result, comparison: Comparison);
         ProgressText = _ui.SetClipboardText(text)
             ? "Summary copied. Paste it into the ticket."
             : "Clipboard is busy; try again.";
