@@ -30,7 +30,8 @@ public static class GpuEvaluator
         if (a.Vendor == GpuVendor.Microsoft)
             return new HealthCheck(name, StatusColor.Amber, a.Name, "Windows is using the basic display driver, so the real graphics driver isn't installed or failed to load.",
                 "Install the graphics driver from AMD, NVIDIA or Intel (or the PC maker).");
-        if (a.DriverDate is DateTime d && now - d > OldDriver)
+        // Only vendor drivers age: Windows' inbox and virtual-machine display drivers carry a fixed 2006 date.
+        if (a.Vendor is GpuVendor.Amd or GpuVendor.Nvidia or GpuVendor.Intel && a.DriverDate is DateTime d && now - d > OldDriver)
             return new HealthCheck(name, StatusColor.Amber, a.Text, $"Driver is {(int)((now - d).TotalDays / 30)} months old.",
                 a.Vendor switch
                 {

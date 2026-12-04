@@ -284,6 +284,8 @@ public class Round3Tests
         Assert.Equal(StatusColor.Amber, old.Status);
         Assert.Contains("Adrenalin", old.Fix);
         Assert.Equal(StatusColor.Amber, GpuEvaluator.Driver(new GpuAdapter("Microsoft Basic Display Adapter", null, null, 0, null), now).Status);
+        // Seen on the CI runner: inbox/VM drivers are dated 2006 and shouldn't be called old.
+        Assert.Equal(StatusColor.Green, GpuEvaluator.Driver(new GpuAdapter("Microsoft Hyper-V Video", "10.0.26100.1150", new DateTime(2006, 6, 21), 0, null), now).Status);
         Assert.Equal(StatusColor.Green, GpuEvaluator.LiveDumps(new GpuInsight()).Status);
         Assert.True(StopCodes.IsGraphics(0x141));
         Assert.False(StopCodes.IsGraphics(0x144));
