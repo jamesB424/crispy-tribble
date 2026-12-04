@@ -46,6 +46,9 @@ public sealed class TriageResult
     /// <summary>Conclusions drawn across sources (restarts paired with their cause, GPU trouble, driver changes).</summary>
     public IReadOnlyList<Finding> Findings { get; init; } = [];
 
+    /// <summary>Boots, restarts, crashes, updates, driver and software installs and serious issues, newest first.</summary>
+    public IReadOnlyList<TimelineEntry> Timeline { get; init; } = [];
+
     /// <summary>App crashes and hangs grouped by program and faulting module, most first.</summary>
     public IReadOnlyList<AppCrashGroup> AppCrashes { get; init; } = [];
 

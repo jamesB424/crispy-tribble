@@ -100,6 +100,18 @@ public static class HtmlReportBuilder
             }
         }
 
+        if (result.Timeline.Count > 0)
+        {
+            sb.AppendLine("<h2>Timeline</h2>");
+            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Time</th><th>What</th><th>Details</th><th>Repeats</th></tr></thead><tbody>");
+            foreach (var t in result.Timeline)
+            {
+                var badge = t.Status is StatusColor st ? $"<span class=\"badge {Css(st)}\">{H(t.Kind)}</span>" : H(t.Kind);
+                sb.AppendLine($"<tr><td class=\"nowrap\">{H(Format.Timestamp(t.Time))}</td><td class=\"nowrap\">{badge}</td><td>{H(t.Text)}</td><td class=\"nowrap\">{H(t.CountText)}</td></tr>");
+            }
+            sb.AppendLine("</tbody></table>");
+        }
+
         if (result.AppCrashes.Count > 0)
         {
             sb.AppendLine("<h2>App crashes and hangs</h2>");

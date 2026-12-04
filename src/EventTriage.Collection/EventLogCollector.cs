@@ -99,7 +99,9 @@ public sealed class EventLogCollector : IEventCollector
         var truncated = false;
         try
         {
-            var xml = EventQueryBuilder.BuildStructuredQuery(log, request.Window.Duration, levels, ids);
+            // Boots, shutdowns, installed updates, drivers and services are Information events: ask for them by provider.
+            var markers = log.Equals("System", StringComparison.OrdinalIgnoreCase) ? EventTriage.Core.Analysis.TimelineMarkers.SystemConditions : null;
+            var xml = EventQueryBuilder.BuildStructuredQuery(log, request.Window.Duration, levels, ids, markers);
             // Path is ignored for structured queries (they name the log), but passing it keeps errors readable.
             var query = new EventLogQuery(log, PathType.LogName, xml)
             {

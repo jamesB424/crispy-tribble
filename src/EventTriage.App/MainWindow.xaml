@@ -296,6 +296,36 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
+                <!-- Timeline: boots, restarts, crashes, updates, driver installs -->
+                <Expander Margin="0,0,0,8" IsExpanded="False"
+                          Visibility="{Binding HasTimelineLines, Converter={StaticResource BoolToVisibility}}">
+                    <Expander.Header>
+                        <TextBlock Text="{Binding TimelineHeader}" Foreground="{DynamicResource Fg.Primary}"/>
+                    </Expander.Header>
+                    <ItemsControl ItemsSource="{Binding TimelineLines}" Margin="20,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" FontFamily="Consolas" Margin="0,1" Foreground="{DynamicResource Fg.Primary}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Expander>
+
+                <!-- App crashes grouped by program and faulting module -->
+                <Expander Margin="0,0,0,8" IsExpanded="False"
+                          Visibility="{Binding HasAppCrashLines, Converter={StaticResource BoolToVisibility}}">
+                    <Expander.Header>
+                        <TextBlock Text="{Binding AppCrashHeader}" Foreground="{DynamicResource Fg.Primary}"/>
+                    </Expander.Header>
+                    <ItemsControl ItemsSource="{Binding AppCrashLines}" Margin="20,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" Margin="0,1" Foreground="{DynamicResource Fg.Primary}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Expander>
+
                 <!-- Graphics: adapters, live dumps, AMD/NVIDIA logs -->
                 <Expander Margin="0,0,0,8" IsExpanded="False"
                           Visibility="{Binding HasGpuLines, Converter={StaticResource BoolToVisibility}}">

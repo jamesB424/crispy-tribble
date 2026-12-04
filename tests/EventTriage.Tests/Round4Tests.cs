@@ -272,4 +272,55 @@ public class Round4Tests
         Assert.StartsWith("Start with Some Agent Service:", f.Fix);
         Assert.Equal(StatusColor.Amber, f.Severity);
     }
+
+    // ---- timeline ----
+
+    [Fact]
+    public void Timeline_markers_are_kept_out_of_the_issue_counts()
+    {
+        var boot = TestData.Event("Microsoft-Windows-Kernel-General", 12, level: EventLevelKind.Information, time: Now.AddHours(-6));
+        var update = TestData.Event("Microsoft-Windows-WindowsUpdateClient", 19, level: EventLevelKind.Information, time: Now.AddHours(-7),
+            xml: TestData.Xml("Microsoft-Windows-WindowsUpdateClient", 19, [("updateTitle", "2026-11 Cumulative Update for Windows 11 (KB5070001)"), ("updateGuid", "{x}")]));
+        var store = TestData.Event("Microsoft-Windows-WindowsUpdateClient", 19, level: EventLevelKind.Information, time: Now.AddHours(-7),
+            xml: TestData.Xml("Microsoft-Windows-WindowsUpdateClient", 19, [("updateTitle", "9WZDNCRFJBMP-MICROSOFT.WINDOWSSTORE"), ("updateGuid", "{x}")]));
+        var driver = TestData.Event("Microsoft-Windows-UserPnp", 20001, level: EventLevelKind.Information, time: Now.AddHours(-8),
+            message: "Driver Management concluded the process to install driver nv_dispi.inf_amd64_0123/32.0.15.6094 for Device Instance ID PCI\\VEN_10DE&DEV_2684&SUBSYS_16F310DE&REV_A1\\4&2B2F5C1&0&0008 with the following status: 0x0.");
+        var restartBy = TestData.Event("User32", 1074, level: EventLevelKind.Information, time: Now.AddHours(-6.1),
+            xml: TestData.Xml("User32", 1074, [("param1", "C:\\Windows\\system32\\winlogon.exe (JIM_DESKTOP2)"), ("param2", "JIM_DESKTOP2"), ("param3", "Operating System: Upgrade (Planned)"),
+                ("param4", "0x80020003"), ("param5", "restart"), ("param6", ""), ("param7", "JIM_DESKTOP2\\Jim")]));
+        var crash = KernelPower41(Now.AddHours(-2));
+
+        var result = Analyze(null, null, boot, update, store, driver, restartBy, crash);
+
+        Assert.Single(result.Events); // only the Kernel-Power 41
+        var kinds = result.Timeline.Select(t => t.Kind).ToList();
+        Assert.Equal(["Unexpected restart", "Boot", "Restart requested", "Update installed", "Driver installed"], kinds);
+        Assert.Equal("Restart requested by JIM_DESKTOP2\\Jim via winlogon.exe: Operating System: Upgrade (Planned)", result.Timeline[2].Text);
+        Assert.Equal("nv_dispi.inf_amd64_0123/32.0.15.6094 for PCI\\VEN_10DE&DEV_2684", result.Timeline[4].Text);
+        Assert.Equal(StatusColor.Red, result.Timeline[0].Status);
+
+        Assert.Contains("Timeline (newest first):", EventTriage.Core.Export.TicketSummaryBuilder.Build(result));
+        Assert.Contains("<h2>Timeline</h2>", EventTriage.Core.Export.HtmlReportBuilder.Build(result));
+        Assert.Contains("\"timeline\"", EventTriage.Core.Export.JsonReportBuilder.Build(result));
+    }
+
+    [Fact]
+    public void Repeats_fold_into_one_line()
+    {
+        var events = Enumerable.Range(0, 4).Select(i => Whea19(Now.AddMinutes(-10 * i))).ToArray();
+        var result = Analyze(null, null, events);
+        var line = Assert.Single(result.Timeline);
+        Assert.Equal("Hardware", line.Kind);
+        Assert.Equal(4, line.Count);
+        Assert.Equal($"x4 until {Now:HH:mm}", line.CountText);
+    }
+
+    [Fact]
+    public void Marker_query_asks_by_provider()
+    {
+        var xml = EventTriage.Core.Queries.EventQueryBuilder.BuildStructuredQuery("System", TimeSpan.FromHours(24), [1, 2], [41], TimelineMarkers.SystemConditions);
+        Assert.Contains("Provider[@Name=&apos;User32&apos;] and (EventID=1074)", xml);
+        Assert.Contains("Provider[@Name=&apos;Microsoft-Windows-Kernel-General&apos;] and (EventID=12 or EventID=13)", xml);
+        System.Xml.Linq.XDocument.Parse(xml);
+    }
 }

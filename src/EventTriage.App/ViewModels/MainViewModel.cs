@@ -271,6 +271,12 @@ public sealed partial class MainViewModel : ObservableObject
               $" ({g.GraphicsLiveDumps.Count()} GPU live dump(s), {g.VendorLogs.Count} vendor log/dump file(s) with errors)"
             : "";
         Findings = result.Findings.ToList();
+        TimelineLines = result.Timeline
+            .Select(t => $"{t.Time:yyyy-MM-dd HH:mm}  {t.Kind,-18} {t.Text}" + (t.Count > 1 ? $"  ({t.CountText})" : ""))
+            .ToList();
+        TimelineHeader = $"Timeline: {result.Timeline.Count} entries (boots, restarts, crashes, updates, driver and software installs)";
+        AppCrashLines = result.AppCrashes.Select(a => $"{a.Text} (last {a.Last:yyyy-MM-dd HH:mm})").ToList();
+        AppCrashHeader = $"App crashes and hangs: {result.AppCrashes.Sum(a => a.Total)} in {result.AppCrashes.Count} program(s)";
         OverallStatus = result.OverallStatus;
         SelectedEvent = null;
 
@@ -296,6 +302,24 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     private string _crashHeader = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTimelineLines))]
+    private IReadOnlyList<string> _timelineLines = [];
+
+    public bool HasTimelineLines => TimelineLines.Count > 0;
+
+    [ObservableProperty]
+    private string _timelineHeader = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAppCrashLines))]
+    private IReadOnlyList<string> _appCrashLines = [];
+
+    public bool HasAppCrashLines => AppCrashLines.Count > 0;
+
+    [ObservableProperty]
+    private string _appCrashHeader = "";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasGpuLines))]

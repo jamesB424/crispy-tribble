@@ -25,10 +25,17 @@ public sealed class TriageAnalyzer(RuleEngine engine)
             health = [.. health ?? [], .. EventTriage.Core.Gpu.GpuEvaluator.Checks(gpu, collectedAt)];
         var events = new List<TriageEvent>();
         var ignored = new List<TriageEvent>();
+        var markers = new List<TriageEvent>();
         foreach (var e in collected)
         {
             e.Flag = Engine.Match(e);
             e.Ignored = null;
+            // Boots, updates, driver installs: only for the timeline, never counted as issues.
+            if (e.Flag is null && TimelineMarkers.IsMarker(e))
+            {
+                markers.Add(e);
+                continue;
+            }
             // Rule IDs are collected at any level (e.g. WHEA 19 is a Warning), so drop non-error events
             // that turned out not to match a rule; they'd only be noise.
             if (e.Flag is null && e.Level is not (EventLevelKind.Critical or EventLevelKind.Error))
@@ -68,6 +75,7 @@ public sealed class TriageAnalyzer(RuleEngine engine)
             Gpu = gpu,
             Findings = findings,
             AppCrashes = appCrashes,
+            Timeline = TimelineBuilder.Build(markers, events, crashes, gpu),
             TopIssuesLine = BuildTopIssuesLine(categories, health ?? [], findings: findings),
         };
     }
