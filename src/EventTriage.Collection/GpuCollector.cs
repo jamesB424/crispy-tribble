@@ -16,6 +16,12 @@ public static class GpuCollector
     private const int MaxReportedFiles = 12;
     private const long TailBytes = 2 * 1024 * 1024;
 
+    /// <summary>
+    /// Log files that aren't the driver: NVIDIA's nvtopps (performance tuning / optimal settings service) logs
+    /// "ERROR!" for laptops and cards it can't tune, which says nothing about driver health.
+    /// </summary>
+    private static readonly string[] SkipFilePrefixes = ["nvtopps"];
+
     /// <summary>Folders under these names are caches, not logs.</summary>
     private static readonly string[] SkipDirectories = ["DXCache", "GLCache", "NV_Cache", "ShaderCache", "DxcCache", "VkCache", "Cache", "CefCache", "GPUCache", "Code Cache", "Downloader", "Installer2", "Packages"];
 
@@ -176,6 +182,7 @@ public static class GpuCollector
                 searched.Add(folder);
                 var files = new DirectoryInfo(folder).EnumerateFiles("*", options)
                     .Where(f => !InSkippedDirectory(folder, f.FullName))
+                    .Where(f => !SkipFilePrefixes.Any(p => f.Name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
                     .Where(f => f.LastWriteTime >= since)
                     .Where(f => f.Extension.Equals(".log", StringComparison.OrdinalIgnoreCase) || f.Extension.Equals(".txt", StringComparison.OrdinalIgnoreCase)
                                 || f.Extension.Equals(".dmp", StringComparison.OrdinalIgnoreCase))

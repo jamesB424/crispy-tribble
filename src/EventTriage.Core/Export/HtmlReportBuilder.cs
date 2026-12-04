@@ -22,66 +22,127 @@ public static class HtmlReportBuilder
         sb.AppendLine(Stylesheet);
         sb.AppendLine("</style></head><body>");
 
-        sb.AppendLine($"<h1>EventTriage report: {H(m.ComputerName)}</h1>");
-        sb.AppendLine("<table class=\"facts\">");
-        Fact(sb, "OS", $"{m.OsDescription} (build {m.OsBuild})");
-        Fact(sb, "Uptime", Format.Duration(m.Uptime) + (m.LastBoot is DateTime b ? $" (last boot {Format.Timestamp(b)})" : ""));
-        Fact(sb, "Time window", $"{result.Window.Label}, collected {Format.Timestamp(result.CollectedAt)}");
-        Fact(sb, "Events", $"{result.Events.Count} total, {result.FlaggedCount} flagged");
-        if (result.IgnoredEvents.Count > 0)
-            Fact(sb, "Hidden as harmless", $"{result.IgnoredEvents.Count} ({result.IgnoredSummary()})");
+        var status = Css(result.OverallStatus);
+        sb.AppendLine($"<h1>{H(m.ComputerName)}</h1>");
+        sb.AppendLine($"<p class=\"muted\">{H(m.OsDescription)} (build {H(m.OsBuild)}) &middot; up {H(Format.Duration(m.Uptime))} &middot; " +
+                      $"{H(result.Window.Label)}, scanned {H(Format.Timestamp(result.CollectedAt))}</p>");
+        sb.AppendLine($"<div class=\"verdict {status}\"><div class=\"headline\">{H(PlainSummary.Headline(result))}</div><div>{H(PlainSummary.Sentence(result))}</div></div>");
         foreach (var s in result.LogStatuses.Where(s => s.Outcome != LogOutcome.Success))
-            Fact(sb, $"{s.LogName} log", TicketSummaryBuilder.Describe(s));
-        sb.AppendLine("</table>");
+            sb.AppendLine($"<p class=\"warn\">{H(s.LogName)} log: {H(TicketSummaryBuilder.Describe(s))}</p>");
 
-        sb.AppendLine($"<p class=\"top {Css(result.OverallStatus)}\">{H(result.TopIssuesLine)}</p>");
-
+        // 1. The conclusions, each with what to do. This is the part most people need.
         if (result.Findings.Count > 0)
         {
-            sb.AppendLine("<h2>Findings</h2>");
-            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Status</th><th>Finding</th><th>Details</th><th>Suggested fix</th></tr></thead><tbody>");
+            sb.AppendLine("<h2>What's wrong and what to do</h2>");
             foreach (var f in result.Findings)
-                sb.AppendLine($"<tr><td><span class=\"badge {Css(f.Severity)}\">{H(f.Severity.ToString())}</span></td><td>{H(f.Title)}</td><td>{H(f.Detail)}</td><td>{H(f.Fix)}</td></tr>");
-            sb.AppendLine("</tbody></table>");
+            {
+                sb.AppendLine($"<div class=\"card {Css(f.Severity)}\"><div class=\"title\">{H(f.Title)}</div>");
+                if (!string.IsNullOrWhiteSpace(f.Detail)) sb.AppendLine($"<p>{H(f.Detail)}</p>");
+                if (!string.IsNullOrWhiteSpace(f.Fix)) sb.AppendLine($"<p class=\"fix\"><b>What to do:</b> {H(f.Fix)}</p>");
+                sb.AppendLine("</div>");
+            }
         }
 
+        // 2. Health: only what isn't fine, with the fine ones in one line.
         if (result.Health.Count > 0)
         {
+            var bad = result.Health.Where(h => h.Status is StatusColor.Red or StatusColor.Amber).OrderByDescending(h => h.Status).ToList();
+            var good = result.Health.Where(h => h.Status is StatusColor.Green).Select(h => h.Name).ToList();
             sb.AppendLine("<h2>Health</h2>");
-            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Check</th><th>Status</th><th>Result</th><th>Details</th><th>Suggested fix</th></tr></thead><tbody>");
-            foreach (var h in result.Health)
+            foreach (var h in bad)
             {
-                var css = h.Status is StatusColor st ? Css(st) : "";
-                sb.AppendLine($"<tr><td>{H(h.Name)}</td><td><span class=\"badge {css}\">{H(h.StatusWord)}</span></td><td>{H(h.Value)}</td><td>{H(h.Detail)}</td><td>{H(h.Fix)}</td></tr>");
+                sb.AppendLine($"<div class=\"card {Css(h.Status!.Value)}\"><div class=\"title\">{H(h.Name)}: {H(h.Value)}</div>");
+                if (!string.IsNullOrWhiteSpace(h.Detail)) sb.AppendLine($"<p>{H(h.Detail)}</p>");
+                if (!string.IsNullOrWhiteSpace(h.Fix)) sb.AppendLine($"<p class=\"fix\"><b>What to do:</b> {H(h.Fix)}</p>");
+                sb.AppendLine("</div>");
             }
-            sb.AppendLine("</tbody></table>");
+            if (good.Count > 0)
+                sb.AppendLine($"<p class=\"ok\">&#10003; Fine: {H(string.Join(", ", good))}.</p>");
+            {
+                sb.AppendLine("<details><summary>All health checks</summary>");
+                sb.AppendLine("<table class=\"grid\"><tbody>");
+                foreach (var h in result.Health)
+                    sb.AppendLine($"<tr><td>{H(h.Name)}</td><td>{H(h.StatusWord)}</td><td>{H(h.Value)}</td><td>{H(h.Detail)}</td></tr>");
+                sb.AppendLine("</tbody></table></details>");
+            }
         }
+
+        // 3. Everything else the rules flagged, one line each; the explanation and fix open on click.
+        var issues = PlainSummary.OtherIssues(result);
+        if (issues.Count > 0)
+        {
+            sb.AppendLine(result.Findings.Count > 0 ? "<h2>Other things in the logs</h2>" : "<h2>Things in the logs</h2>");
+            sb.AppendLine("<p class=\"muted\">Click one to see what it means and what to do.</p>");
+            foreach (var i in issues)
+            {
+                var example = PlainSummary.IsCoveredByFinding(result, i) ? "explained above" : i.TopDetails.FirstOrDefault().Detail;
+                sb.AppendLine($"<details class=\"issue\"><summary><span class=\"dot {Css(TriageAnalyzer.StatusFor(i.EffectiveSeverity))}\"></span>" +
+                              $"<b>{H(i.Title)}</b> <span class=\"muted\">&times;{i.Count}, last {H(Format.Timestamp(i.LastSeen))}" +
+                              (string.IsNullOrWhiteSpace(example) ? "" : $" &middot; {H(example)}") + "</span></summary>");
+                sb.AppendLine($"<p>{H(i.Rule.Explanation)}</p>");
+                if (!string.IsNullOrWhiteSpace(i.Rule.Fix)) sb.AppendLine($"<p class=\"fix\"><b>What to do:</b> {H(i.Rule.Fix)}</p>");
+                if (i.TopDetails.Count > 1)
+                    sb.AppendLine("<ul>" + string.Concat(i.TopDetails.Take(5).Select(d => $"<li>{H(d.Detail)}{(d.Count > 1 ? $" ({d.Count}x)" : "")}</li>")) + "</ul>");
+                sb.AppendLine("</details>");
+            }
+        }
+        else if (result.Findings.Count == 0)
+        {
+            sb.AppendLine("<p>No problems were flagged in the event logs.</p>");
+        }
+
+        // 4. Raw detail for the technician, all collapsed.
+        sb.AppendLine("<h2>More detail</h2>");
 
         if (result.Crashes is { } crashes)
         {
             if (crashes.Dumps.Count > 0)
             {
-                sb.AppendLine("<h2>Crash dumps</h2>");
-                sb.AppendLine("<table class=\"grid\"><thead><tr><th>Time</th><th>Stop code</th><th>Meaning</th><th>Parameters</th><th>File</th></tr></thead><tbody>");
+                Open(sb, "Crash dumps", crashes.Dumps.Count);
+                sb.AppendLine("<table class=\"grid\"><thead><tr><th>Time</th><th>Stop code</th><th>Meaning</th><th>File</th></tr></thead><tbody>");
                 foreach (var d in crashes.Dumps.OrderByDescending(d => d.Time))
-                    sb.AppendLine($"<tr><td>{H(Format.Timestamp(d.Time))}</td><td>{H(d.StopText)}</td><td>{H(d.Stop.Meaning)}</td><td>{H(d.ParameterText)}</td><td>{H(d.Path)}</td></tr>");
-                sb.AppendLine("</tbody></table>");
+                    sb.AppendLine($"<tr><td class=\"nowrap\">{H(Format.Timestamp(d.Time))}</td><td>{H(d.StopText)}<div class=\"small\">{H(d.ParameterText)}</div></td><td>{H(d.Stop.Meaning)}</td><td>{H(d.Path)}</td></tr>");
+                sb.AppendLine("</tbody></table></details>");
             }
             if (crashes.Changes.Count > 0)
             {
-                sb.AppendLine("<h2>Software changes in window</h2>");
-                sb.AppendLine("<table class=\"grid\"><thead><tr><th>Time</th><th>Product</th><th>What happened</th></tr></thead><tbody>");
+                Open(sb, "Software changes", crashes.NotableChanges.Count);
+                sb.AppendLine("<table class=\"grid\"><tbody>");
                 foreach (var c in crashes.NotableChanges.OrderByDescending(c => c.Time))
-                    sb.AppendLine($"<tr><td>{H(Format.Timestamp(c.Time))}</td><td>{H(c.Product)}</td><td>{H(c.Message)}</td></tr>");
+                    sb.AppendLine($"<tr><td class=\"nowrap\">{H(Format.Timestamp(c.Time))}</td><td>{H(c.Product)}</td><td>{H(c.Message)}</td></tr>");
                 sb.AppendLine("</tbody></table>");
                 if (crashes.StoreAppChangeCount > 0)
                     sb.AppendLine($"<p class=\"muted\">{crashes.StoreAppChangeCount} Microsoft Store app update(s) not shown.</p>");
+                sb.AppendLine("</details>");
             }
+        }
+
+        if (result.Timeline.Count > 0)
+        {
+            Open(sb, "Timeline", result.Timeline.Count);
+            sb.AppendLine("<table class=\"grid\"><tbody>");
+            foreach (var t in result.Timeline)
+            {
+                var kind = t.Status is StatusColor st ? $"<span class=\"dot {Css(st)}\"></span>{H(t.Kind)}" : H(t.Kind);
+                sb.AppendLine($"<tr><td class=\"nowrap\">{H(Format.Timestamp(t.Time))}</td><td class=\"nowrap\">{kind}</td><td>{H(t.Text)} <span class=\"muted\">{H(t.CountText)}</span></td></tr>");
+            }
+            sb.AppendLine("</tbody></table></details>");
+        }
+
+        if (result.AppCrashes.Count > 0)
+        {
+            Open(sb, "App crashes and hangs", result.AppCrashes.Count);
+            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Program</th><th>Crashes / hangs</th><th>Faulting modules</th><th>What to do</th></tr></thead><tbody>");
+            foreach (var g in result.AppCrashes)
+                sb.AppendLine($"<tr><td>{H(g.App)}<div class=\"small\">last {H(Format.Timestamp(g.Last))}</div></td><td>{g.Crashes} / {g.Hangs}</td>" +
+                              $"<td>{string.Join("<br>", g.Modules.Take(4).Select(mo => $"{H(mo.Name)} x{mo.Count} <span class=\"small\">{H(mo.Kind)}</span>"))}" +
+                              $"{string.Concat(g.Exceptions.Take(2).Select(x => $"<div class=\"small\">{H(x)}</div>"))}</td><td>{H(AppCrashAnalyzer.Fix(g))}</td></tr>");
+            sb.AppendLine("</tbody></table></details>");
         }
 
         if (result.Gpu is { } gpu && (gpu.Adapters.Count > 0 || gpu.LiveDumps.Count > 0 || gpu.VendorLogs.Count > 0))
         {
-            sb.AppendLine("<h2>Graphics</h2>");
+            Open(sb, "Graphics", null);
             if (gpu.Adapters.Count > 0)
                 sb.AppendLine("<p>" + string.Join("<br>", gpu.Adapters.Select(a => H(a.Text))) + "</p>");
             if (gpu.LiveDumps.Count > 0)
@@ -93,76 +154,34 @@ public static class HtmlReportBuilder
             }
             if (gpu.VendorLogs.Count > 0)
             {
-                sb.AppendLine("<table class=\"grid\"><thead><tr><th>Vendor file</th><th>Last written</th><th>Error lines</th><th>Most recent errors</th></tr></thead><tbody>");
+                sb.AppendLine("<table class=\"grid\"><thead><tr><th>Vendor file</th><th>Error lines</th><th>Most recent errors</th></tr></thead><tbody>");
                 foreach (var f in gpu.VendorLogs)
-                    sb.AppendLine($"<tr><td>{H(f.Path)}</td><td>{H(Format.Timestamp(f.LastWrite))}</td><td>{(f.IsDump ? "crash dump" : f.ErrorCount.ToString())}</td><td>{string.Join("<br>", f.Samples.TakeLast(4).Select(l => H(l.Text)))}</td></tr>");
+                    sb.AppendLine($"<tr><td>{H(f.Path)}<div class=\"small\">written {H(Format.Timestamp(f.LastWrite))}</div></td><td>{(f.IsDump ? "crash dump" : f.ErrorCount.ToString())}</td><td>{string.Join("<br>", f.Samples.TakeLast(4).Select(l => H(l.Text)))}</td></tr>");
                 sb.AppendLine("</tbody></table>");
             }
+            sb.AppendLine("</details>");
         }
 
-        if (result.Timeline.Count > 0)
-        {
-            sb.AppendLine("<h2>Timeline</h2>");
-            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Time</th><th>What</th><th>Details</th><th>Repeats</th></tr></thead><tbody>");
-            foreach (var t in result.Timeline)
-            {
-                var badge = t.Status is StatusColor st ? $"<span class=\"badge {Css(st)}\">{H(t.Kind)}</span>" : H(t.Kind);
-                sb.AppendLine($"<tr><td class=\"nowrap\">{H(Format.Timestamp(t.Time))}</td><td class=\"nowrap\">{badge}</td><td>{H(t.Text)}</td><td class=\"nowrap\">{H(t.CountText)}</td></tr>");
-            }
-            sb.AppendLine("</tbody></table>");
-        }
-
-        if (result.AppCrashes.Count > 0)
-        {
-            sb.AppendLine("<h2>App crashes and hangs</h2>");
-            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Program</th><th>Crashes</th><th>Hangs</th><th>Last</th><th>Faulting modules</th><th>Exceptions</th><th>Suggested fix</th></tr></thead><tbody>");
-            foreach (var g in result.AppCrashes)
-                sb.AppendLine($"<tr><td>{H(g.App)}</td><td>{g.Crashes}</td><td>{g.Hangs}</td><td class=\"nowrap\">{H(Format.Timestamp(g.Last))}</td>" +
-                              $"<td>{string.Join("<br>", g.Modules.Take(4).Select(mo => $"{H(mo.Name)} x{mo.Count} <span class=\"small\">{H(mo.Kind)}</span>"))}</td>" +
-                              $"<td>{string.Join("<br>", g.Exceptions.Take(3).Select(H))}</td><td>{H(AppCrashAnalyzer.Fix(g))}</td></tr>");
-            sb.AppendLine("</tbody></table>");
-        }
-
-        sb.AppendLine("<h2>Summary</h2><div class=\"tiles\">");
-        foreach (var c in result.Categories)
-        {
-            sb.AppendLine($"<div class=\"tile {Css(c.Status)}\"><div class=\"cat\">{H(c.Category)}</div>" +
-                          $"<div class=\"count\">{c.Count}</div><div class=\"seen\">{(c.LastSeen is null ? "None" : "Last " + H(Format.Timestamp(c.LastSeen)))}</div></div>");
-        }
-        sb.AppendLine("</div>");
-
-        var flaggedCats = result.Categories.Where(c => c.Count > 0).ToList();
-        if (flaggedCats.Count > 0)
-        {
-            sb.AppendLine("<h2>Flagged issues</h2>");
-            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Category</th><th>Issue</th><th>Count</th><th>Last seen</th><th>What it means</th><th>Suggested fix</th><th>Details</th></tr></thead><tbody>");
-            foreach (var c in flaggedCats)
-            foreach (var i in c.Issues)
-            {
-                var details = string.Join("<br>", i.TopDetails.Take(5).Select(d => H(d.Detail) + (d.Count > 1 ? $" ({d.Count}x)" : "")));
-                sb.AppendLine($"<tr><td><span class=\"badge {Css(TriageAnalyzer.StatusFor(i.EffectiveSeverity))}\">{H(c.Category)}</span></td>" +
-                              $"<td>{H(i.Title)}</td><td>{i.Count}</td><td>{H(Format.Timestamp(i.LastSeen))}</td><td>{H(i.Rule.Explanation)}</td><td>{H(i.Rule.Fix)}</td><td>{details}</td></tr>");
-            }
-            sb.AppendLine("</tbody></table>");
-        }
-
-        sb.AppendLine("<h2>Events by source</h2>");
+        Open(sb, "All events by source", result.Events.Count);
+        sb.AppendLine($"<p class=\"muted\">{result.Events.Count} event(s), {result.FlaggedCount} flagged." +
+                      (result.IgnoredEvents.Count > 0 ? $" {result.IgnoredEvents.Count} known-harmless event(s) hidden ({H(result.IgnoredSummary())})." : "") + "</p>");
         foreach (var g in result.Groups)
         {
-            sb.AppendLine($"<details{(g.IsFlagged ? " open" : "")}><summary><b>{H(g.Source)}</b> &middot; {g.Count} event(s) &middot; " +
+            sb.AppendLine($"<details class=\"inner\"><summary><b>{H(g.Source)}</b> &middot; {g.Count} event(s) &middot; " +
                           $"highest {H(g.HighestLevel.ToDisplay())} &middot; last {H(Format.Timestamp(g.LastSeen))}" +
                           string.Concat(g.Categories.Select(c => $" <span class=\"badge flag\">{H(c)}</span>")) + "</summary>");
-            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Time</th><th>Log</th><th>ID</th><th>Level</th><th>Flag</th><th>Message</th></tr></thead><tbody>");
+            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Time</th><th>ID</th><th>Level</th><th>Flag</th><th>Message</th></tr></thead><tbody>");
             foreach (var e in g.Events.Take(maxEventsPerGroup))
             {
                 var flag = e.Flag is null ? "" : $"<span class=\"badge flag\">{H(e.Flag.Title)}</span>" + (e.Flag.Details is null ? "" : $"<div class=\"small\">{H(e.Flag.Details)}</div>");
-                sb.AppendLine($"<tr><td class=\"nowrap\">{H(Format.Timestamp(e.TimeCreated))}</td><td>{H(e.LogName)}</td><td>{e.EventId}</td>" +
+                sb.AppendLine($"<tr><td class=\"nowrap\">{H(Format.Timestamp(e.TimeCreated))}<div class=\"small\">{H(e.LogName)}</div></td><td>{e.EventId}</td>" +
                               $"<td>{H(e.Level.ToDisplay())}</td><td>{flag}</td><td><pre>{H(e.Message)}</pre></td></tr>");
             }
             if (g.Count > maxEventsPerGroup)
-                sb.AppendLine($"<tr><td colspan=\"6\">...{g.Count - maxEventsPerGroup} more event(s) not shown. Export to CSV for the full list.</td></tr>");
+                sb.AppendLine($"<tr><td colspan=\"5\">...{g.Count - maxEventsPerGroup} more event(s) not shown. Export to CSV for the full list.</td></tr>");
             sb.AppendLine("</tbody></table></details>");
         }
+        sb.AppendLine("</details>");
 
         sb.AppendLine($"<footer>Generated by EventTriage on {H(Format.Timestamp(result.CollectedAt))}.</footer>");
         sb.AppendLine("</body></html>");
@@ -172,8 +191,9 @@ public static class HtmlReportBuilder
     public static void Write(TriageResult result, string path) =>
         File.WriteAllText(path, Build(result), new UTF8Encoding(false));
 
-    private static void Fact(StringBuilder sb, string label, string value) =>
-        sb.AppendLine($"<tr><th>{WebUtility.HtmlEncode(label)}</th><td>{WebUtility.HtmlEncode(value)}</td></tr>");
+    /// <summary>Opens a collapsed section: "&lt;details&gt;&lt;summary&gt;Timeline (12)&lt;/summary&gt;".</summary>
+    private static void Open(StringBuilder sb, string title, int? count) =>
+        sb.AppendLine($"<details class=\"section\"><summary>{WebUtility.HtmlEncode(title)}{(count is int n ? $" <span class=\"muted\">({n})</span>" : "")}</summary>");
 
     private static string Css(StatusColor s) => s switch
     {
@@ -183,25 +203,31 @@ public static class HtmlReportBuilder
     };
 
     private const string Stylesheet = """
-        :root { --red:#c62828; --amber:#ef8f00; --green:#2e7d32; --line:#d8dce3; --muted:#5f6670; }
-        body { font-family: "Segoe UI", system-ui, sans-serif; margin: 24px; color:#1d2128; background:#fff; }
-        h1 { font-size: 22px; margin: 0 0 12px; } h2 { font-size: 17px; margin: 24px 0 8px; }
-        table.facts th { text-align:left; padding:2px 16px 2px 0; color:var(--muted); font-weight:600; }
-        .muted { color:var(--muted); }
-        .top { font-weight:600; padding:8px 12px; border-left:4px solid; background:#f6f7f9; }
-        .top.red { border-color:var(--red);} .top.amber { border-color:var(--amber);} .top.green { border-color:var(--green);}
-        .tiles { display:flex; flex-wrap:wrap; gap:10px; }
-        .tile { border:1px solid var(--line); border-top:5px solid; border-radius:6px; padding:8px 12px; min-width:170px; }
-        .tile.red { border-top-color:var(--red);} .tile.amber { border-top-color:var(--amber);} .tile.green { border-top-color:var(--green);}
-        .tile .cat { font-size:13px; color:var(--muted);} .tile .count { font-size:24px; font-weight:700;} .tile .seen { font-size:12px; color:var(--muted);}
+        :root { --red:#c62828; --amber:#e08600; --green:#2e7d32; --line:#d8dce3; --muted:#5f6670; --soft:#f6f7f9; }
+        body { font-family: "Segoe UI", system-ui, sans-serif; margin: 24px auto; max-width: 980px; padding: 0 16px; color:#1d2128; background:#fff; line-height:1.45; }
+        h1 { font-size: 24px; margin: 0 0 2px; } h2 { font-size: 17px; margin: 28px 0 10px; }
+        p { margin: 6px 0; } .muted { color:var(--muted); } .small { font-size:12px; color:var(--muted); }
+        .verdict { margin:16px 0; padding:12px 16px; border-left:6px solid; background:var(--soft); border-radius:4px; }
+        .verdict .headline { font-size:20px; font-weight:700; }
+        .verdict.red { border-color:var(--red);} .verdict.amber { border-color:var(--amber);} .verdict.green { border-color:var(--green);}
+        .warn { color:var(--amber); font-weight:600; }
+        .card { border:1px solid var(--line); border-left:6px solid; border-radius:6px; padding:10px 14px; margin:10px 0; }
+        .card.red { border-left-color:var(--red);} .card.amber { border-left-color:var(--amber);} .card.green { border-left-color:var(--green);}
+        .card .title { font-weight:700; font-size:15px; }
+        .fix { background:var(--soft); padding:6px 10px; border-radius:4px; }
+        .ok { color:var(--green); }
+        .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:8px; background:var(--muted); }
+        .dot.red { background:var(--red);} .dot.amber { background:var(--amber);} .dot.green { background:var(--green);}
+        details { border:1px solid var(--line); border-radius:6px; padding:6px 12px; margin:6px 0; }
+        details.issue { border:none; border-bottom:1px solid var(--line); border-radius:0; padding:6px 2px; }
+        details.inner { margin:6px 0; }
+        summary { cursor:pointer; } details.section > summary { font-weight:600; }
         table.grid { border-collapse:collapse; width:100%; font-size:13px; margin:6px 0 12px; }
         table.grid th, table.grid td { border:1px solid var(--line); padding:4px 6px; vertical-align:top; text-align:left; }
         table.grid th { background:#f0f2f5; }
-        .badge { display:inline-block; padding:1px 7px; border-radius:10px; font-size:12px; color:#fff; background:var(--muted); }
-        .badge.red { background:var(--red);} .badge.amber { background:var(--amber);} .badge.green { background:var(--green);} .badge.flag { background:#455a9c; }
-        details { border:1px solid var(--line); border-radius:6px; padding:6px 10px; margin:6px 0; }
-        summary { cursor:pointer; } pre { white-space:pre-wrap; margin:0; font-family: Consolas, monospace; font-size:12px; }
-        .small { font-size:12px; color:var(--muted);} .nowrap { white-space:nowrap; }
+        .badge { display:inline-block; padding:1px 7px; border-radius:10px; font-size:12px; color:#fff; background:#455a9c; }
+        pre { white-space:pre-wrap; margin:0; font-family: Consolas, monospace; font-size:12px; }
+        .nowrap { white-space:nowrap; }
         footer { margin-top:24px; font-size:12px; color:var(--muted); }
         """;
 }

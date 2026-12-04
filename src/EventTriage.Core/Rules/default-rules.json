@@ -287,8 +287,23 @@
       "severity": "Medium",
       "title": "Failed logon",
       "explanation": "Someone failed to log on. A few are normal typos; many in a short time, or from unknown IPs, can mean brute forcing or a stale saved password on a device or service.",
+      "notData": { "SubStatus": "^0xc000038[0-9a-f]$" },
       "details": "Account {TargetDomainName}\\{TargetUserName}, logon type {LogonType|logonType}, source IP {IpAddress}, workstation {WorkstationName}",
       "fix": "If it's one account from one place, update the saved password there. Many accounts or public IPs: block the source and check RDP/VPN exposure.",
+      "escalateAtCount": 10
+    },
+    {
+      "source": "Microsoft-Windows-Security-Auditing",
+      "eventIds": [4625],
+      "log": "Security",
+      "data": { "SubStatus": "^0xc000038[0-9a-f]$" },
+      "notData": { "TargetUserName": "^-?$" },
+      "category": "Failed logons / lockouts",
+      "severity": "Low",
+      "title": "Smart card logon failed",
+      "explanation": "A smart card or Windows Hello for Business sign-in failed (wrong PIN, card removed, or a certificate problem with the card).",
+      "details": "Account {TargetDomainName}\\{TargetUserName}, status {SubStatus}",
+      "fix": "If the user can't sign in with their card or PIN, re-enroll the card or reset the Windows Hello PIN; otherwise it's a one-off.",
       "escalateAtCount": 10
     },
     {
@@ -588,9 +603,8 @@
       "severity": "Low",
       "title": "App slowed startup",
       "explanation": "A startup program took longer than usual and held up the boot.",
-      "details": "{FriendlyName} ({Name}) +{DegradationTime|ms}",
-      "fix": "Disable it in Task Manager > Startup apps if it isn't needed at logon, or update it.",
-      "escalateAtCount": 10
+      "details": "{Name} +{DegradationTime|ms}",
+      "fix": "If it isn't needed at sign-in, turn it off in Task Manager > Startup apps; otherwise update it. Parts of Windows (svchost, explorer) are usually waiting on something else, and security agents shouldn't be disabled."
     },
     {
       "source": "Microsoft-Windows-Diagnostics-Performance",
@@ -600,9 +614,8 @@
       "severity": "Low",
       "title": "Driver slowed startup",
       "explanation": "A driver took longer than usual to start and held up the boot.",
-      "details": "{FriendlyName} ({Name}) +{DegradationTime|ms}",
-      "fix": "Update the driver (or the software that installed it). If it belongs to hardware that's no longer there, uninstall the device in Device Manager with 'Show hidden devices'.",
-      "escalateAtCount": 10
+      "details": "{Name} +{DegradationTime|ms}",
+      "fix": "Update the driver (or the software that installed it). If it belongs to hardware that's no longer there, uninstall the device in Device Manager with 'Show hidden devices'."
     },
     {
       "source": "Microsoft-Windows-Diagnostics-Performance",
@@ -612,9 +625,8 @@
       "severity": "Low",
       "title": "Service slowed startup",
       "explanation": "A service took longer than usual to start and held up the boot.",
-      "details": "{FriendlyName} ({Name}) +{DegradationTime|ms}",
-      "fix": "Update the software that owns the service, or set it to 'Automatic (Delayed Start)' if it isn't needed right away.",
-      "escalateAtCount": 10
+      "details": "{Name} +{DegradationTime|ms}",
+      "fix": "Update the software that owns the service, or set it to 'Automatic (Delayed Start)' if it isn't needed right away."
     },
     {
       "source": "Microsoft-Windows-Diagnostics-Performance",
@@ -625,8 +637,7 @@
       "title": "Windows startup step slowed startup",
       "explanation": "A part of Windows startup (core system, prefetching, a device, or the session manager) took longer than usual. Often a slow or busy disk.",
       "details": "{FriendlyName} +{DegradationTime|ms}",
-      "fix": "Check the disk (SMART, free space, and whether it's a hard drive), and update storage and chipset drivers.",
-      "escalateAtCount": 10
+      "fix": "Check the disk (SMART, free space, and whether it's a hard drive), and update storage and chipset drivers."
     },
     {
       "source": "Microsoft-Windows-Diagnostics-Performance",
@@ -637,8 +648,7 @@
       "title": "Group Policy slowed startup or logon",
       "explanation": "Applying machine or user Group Policy took longer than usual. Common causes are slow links to the domain controller, logon scripts, drive mappings to unreachable shares, and software installation policies.",
       "details": "{FriendlyName} +{DegradationTime|ms}",
-      "fix": "Run 'gpresult /h report.html' to see which policies and scripts run, look for drive maps or printers pointing at servers that no longer exist, and check the link to the DC.",
-      "escalateAtCount": 10
+      "fix": "Run 'gpresult /h report.html' to see which policies and scripts run, look for drive maps or printers pointing at servers that no longer exist, and check the link to the DC."
     },
     {
       "source": "Microsoft-Windows-Diagnostics-Performance",
@@ -661,9 +671,19 @@
       "severity": "Low",
       "title": "Slowed shutdown",
       "explanation": "An app, device or service held up shutdown.",
-      "details": "{FriendlyName} ({Name}) +{DegradationTime|ms}",
-      "fix": "Update or remove the software named. A service that always delays shutdown can often be fixed by updating its owner.",
-      "escalateAtCount": 10
+      "details": "{Name} +{DegradationTime|ms}",
+      "fix": "Update or remove the software named. A service that always delays shutdown can often be fixed by updating its owner."
+    },
+    {
+      "source": "ACPI",
+      "eventIds": [13],
+      "log": "System",
+      "category": "Hardware errors",
+      "severity": "Low",
+      "title": "Embedded controller timeout",
+      "explanation": "The embedded controller (the laptop chip that runs the battery, fans, keyboard and lid) didn't answer in time. Occasional ones are common on laptops; many can mean battery, fan or brightness problems.",
+      "fix": "Update the BIOS/UEFI and the chipset driver from the manufacturer. If the battery or fans misbehave, run the vendor's hardware diagnostics.",
+      "escalateAtCount": 5
     },
     {
       "source": "GroupPolicy",
@@ -809,6 +829,43 @@
     }
   ],
   "ignore": [
+    {
+      "source": "Microsoft-Windows-Diagnostics-Performance",
+      "eventIds": [100, 200],
+      "log": "Microsoft-Windows-Diagnostics-Performance/Operational",
+      "reason": "A normal-length startup or shutdown, timed by Windows. EventTriage still uses it for the boot time in the slow startup finding."
+    },
+    {
+      "source": "Microsoft-Windows-Security-Auditing",
+      "eventIds": [4625],
+      "log": "Security",
+      "data": { "SubStatus": "^0xc000038[0-9a-f]$", "TargetUserName": "^-?$" },
+      "reason": "Windows probed a smart card or Windows Hello credential with no user attached (SYSTEM, from the local machine). Harmless."
+    },
+    {
+      "sources": ["Kerberos", "Microsoft-Windows-Security-Kerberos", "Kerberos-Key-Distribution-Center"],
+      "eventIds": [11],
+      "messageContains": ["smart card"],
+      "reason": "A smart card certificate's name couldn't be mapped to a domain account, typically on a PC that isn't joined to the domain the card was issued for. Harmless unless smart card sign-in is failing."
+    },
+    {
+      "source": "Microsoft-Windows-HAL",
+      "eventIds": [20, 21],
+      "log": "System",
+      "reason": "The ACPI Time and Alarm Device couldn't be read or set (0xC00000BB, not supported). Common firmware quirk; harmless."
+    },
+    {
+      "source": "Microsoft-Windows-Kernel-Boot",
+      "eventIds": [29],
+      "log": "System",
+      "reason": "Fast startup couldn't be used for this boot (often 0xC00000D4 after updates or a docking change), so Windows did a full boot instead. Harmless."
+    },
+    {
+      "source": ".NET Runtime",
+      "eventIds": [1022],
+      "log": "Application",
+      "reason": "A profiler or monitoring agent couldn't attach to a .NET app (profiling API). Comes from APM or security tools; harmless."
+    },
     {
       "source": "Microsoft-Windows-WindowsUpdateClient",
       "eventIds": [20],
