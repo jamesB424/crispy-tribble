@@ -49,6 +49,9 @@ public sealed class RuleEngine
             if (!sources.Contains(provider) && (legacy.Length == 0 || !sources.Contains(legacy)))
                 continue;
 
+            if (rule.Levels is { Count: > 0 } levels && !levels.Contains(e.Level))
+                continue;
+
             string? details = null;
             if (!string.IsNullOrWhiteSpace(rule.Details))
                 details = DetailTemplate.Render(rule.Details, EventDataParser.Parse(e.Xml));

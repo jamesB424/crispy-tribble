@@ -141,3 +141,39 @@ public class RuleEngineTests
         Assert.Null(events[1].Flag);
     }
 }
+
+public class RuleLevelAndFormatTests
+{
+    private static readonly RuleEngine Engine = new(RuleSetLoader.LoadDefault());
+
+    [Fact]
+    public void Ntfs_98_healthy_info_event_is_not_flagged()
+    {
+        // Seen on a real Windows Server 2025 box: Ntfs 98 at Information level means "volume is healthy".
+        Assert.Null(Engine.Match(TestData.Event("Microsoft-Windows-Ntfs", 98, level: EventLevelKind.Information)));
+        Assert.NotNull(Engine.Match(TestData.Event("Microsoft-Windows-Ntfs", 98, level: EventLevelKind.Error)));
+        Assert.NotNull(Engine.Match(TestData.Event("Microsoft-Windows-Ntfs", 98, level: EventLevelKind.Warning)));
+    }
+
+    [Fact]
+    public void Levels_field_parses_from_json()
+    {
+        var set = RuleSetLoader.Parse("""{ "rules": [ { "source": "x", "eventIds": [1], "category": "C", "levels": ["Error", "AuditFailure"] } ] }""");
+        Assert.Equal([EventLevelKind.Error, EventLevelKind.AuditFailure], set.Rules[0].Levels);
+    }
+
+    [Fact]
+    public void Service_error_code_insertion_strings_are_readable()
+    {
+        var xml = TestData.Xml("Service Control Manager", 7000, [("param1", "Contoso Agent"), ("param2", "%%1053")]);
+        var match = Engine.Match(TestData.Event("Service Control Manager", 7000, xml: xml));
+        Assert.StartsWith("Service Contoso Agent: error 1053", match!.Details);
+    }
+
+    [Theory]
+    [InlineData("%%2", "error 2")]
+    [InlineData("1053", "error 1053")]
+    [InlineData("not a code", "not a code")]
+    public void Win32_formatter(string raw, string expectedPrefix) =>
+        Assert.StartsWith(expectedPrefix, DetailTemplate.Win32Error(raw));
+}

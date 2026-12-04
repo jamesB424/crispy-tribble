@@ -140,6 +140,7 @@ Comments (`//`) and trailing commas are allowed.
 | `title` | No | Short label for the badge and summary (defaults to the category). |
 | `explanation` | Recommended | Plain-English meaning and next steps, shown in the detail pane, report and tooltip. |
 | `details` | No | Template filled from the event's data (see below). |
+| `levels` | No | Only match these levels: `Critical`, `Error`, `Warning`, `Information`, `AuditFailure`, `AuditSuccess`. Useful when a provider logs good news under the same ID (Ntfs 98 at Information means "volume is healthy", so the built-in rule only flags Critical/Error/Warning). |
 | `escalateAtCount` | No | When this many matching events are found, the issue counts as Critical (red), e.g. 10 failed logons. |
 
 **Source names are forgiving.** Matching ignores case, spaces, hyphens and a leading `Microsoft-Windows-`, and it
@@ -152,7 +153,8 @@ Details > XML) and copy `Provider Name`.
 
 - `{FieldName}` inserts a named `<Data Name="FieldName">` value from the event XML (case-insensitive).
 - `{#0}`, `{#1}`... insert data items by position, for classic events without names (e.g. Application Error 1000).
-- `{LogonType|logonType}` turns `3` into `3 (Network)`; `|upper` and `|lower` are also available.
+- `{LogonType|logonType}` turns `3` into `3 (Network)`; `{param2|win32}` turns a Service Control Manager code
+  like `%%1053` into `error 1053: The service did not respond...`; `|upper` and `|lower` are also available.
 - Missing values show as `-`. If none of the fields exist on an event, no details line is shown.
 
 If two rules match the same event, the first one in the file wins.
@@ -170,7 +172,7 @@ If two rules match the same event, the first one in the file wins.
 
 | Category | Source and event IDs |
 |---|---|
-| Disk / storage | disk 7, 11, 51, 153; storahci / stornvme 129; Ntfs 55, 98; volmgr 161 |
+| Disk / storage | disk 7, 11, 51, 153; storahci / stornvme 129; Ntfs 55, 98 (Warning or worse); volmgr 161 |
 | BSOD / unexpected shutdown | Kernel-Power 41; BugCheck 1001; EventLog 6008 |
 | Hardware errors | WHEA-Logger 17, 18, 19, 47 |
 | Failed logons / lockouts | Security 4625, 4740 |

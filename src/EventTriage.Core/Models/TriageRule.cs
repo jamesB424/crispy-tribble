@@ -41,6 +41,13 @@ public sealed class TriageRule
     [JsonPropertyName("details")]
     public string? Details { get; set; }
 
+    /// <summary>
+    /// Optional level filter, e.g. ["Critical", "Error", "Warning"]. Some providers log the same ID at
+    /// Information level for good news (Ntfs 98 "volume is healthy"), so this keeps those out.
+    /// </summary>
+    [JsonPropertyName("levels")]
+    public List<EventLevelKind>? Levels { get; set; }
+
     /// <summary>If the number of matching events reaches this count, the category is shown as red.</summary>
     [JsonPropertyName("escalateAtCount")]
     public int? EscalateAtCount { get; set; }

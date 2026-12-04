@@ -6,7 +6,7 @@ namespace EventTriage.Core.Rules;
 /// <summary>
 /// Fills a rule's "details" template from event data.
 /// {Name} inserts a named data item, {#0} the first data item by position,
-/// and {Name|logonType} applies a formatter. Missing values become "-";
+/// and {Name|logonType} or {Name|win32} applies a formatter. Missing values become "-";
 /// if every placeholder is missing the result is null.
 /// </summary>
 public static partial class DetailTemplate
@@ -48,10 +48,27 @@ public static partial class DetailTemplate
     private static string? ApplyFormat(string format, string? value) => format.ToLowerInvariant() switch
     {
         "logontype" => LogonTypeName(value),
+        "win32" => Win32Error(value),
         "upper" => value?.ToUpperInvariant(),
         "lower" => value?.ToLowerInvariant(),
         _ => value,
     };
+
+    /// <summary>
+    /// Service Control Manager stores error codes as insertion strings like "%%1053".
+    /// Turns that into "error 1053: The service did not respond..." (the text comes from Windows).
+    /// </summary>
+    public static string? Win32Error(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return value;
+        var raw = value.Trim();
+        var digits = raw.StartsWith("%%", StringComparison.Ordinal) ? raw[2..] : raw;
+        if (!int.TryParse(digits, out var code)) return value;
+        var text = OperatingSystem.IsWindows() ? new System.ComponentModel.Win32Exception(code).Message : null;
+        return string.IsNullOrWhiteSpace(text) || text.StartsWith("Unknown error", StringComparison.OrdinalIgnoreCase)
+            ? $"error {code}"
+            : $"error {code}: {text.TrimEnd('.', ' ', '\r', '\n')}";
+    }
 
     /// <summary>Turns a numeric logon type into "3 (Network)".</summary>
     public static string? LogonTypeName(string? value)
