@@ -45,7 +45,11 @@ jobs:
           dotnet test tests/EventTriage.Tests -c Release --no-build
 
       - name: Publish
+        id: publish
         shell: pwsh
+        env:
+          SIGNING_PFX_BASE64: ${{ secrets.SIGNING_PFX_BASE64 }}
+          SIGNING_PFX_PASSWORD: ${{ secrets.SIGNING_PFX_PASSWORD }}
         run: |
           $v = "${{ steps.v.outputs.version }}"
           dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-singlefile -p:Version=$v
@@ -57,6 +61,20 @@ jobs:
           Copy-Item src/EventTriage.Cli/bin/Release/publish/win-x64/EventTriageCli.exe full/
           Copy-Item src/EventTriage.App/bin/Release/publish/win-x64-small/EventTriage.exe, src/EventTriage.App/bin/Release/publish/win-x64-small/rules.json small/
           Copy-Item src/EventTriage.Cli/bin/Release/publish/win-x64-small/EventTriageCli.exe small/
+          # Optional signing: add the repository secrets SIGNING_PFX_BASE64 and SIGNING_PFX_PASSWORD
+          # (see docs/guide.md, "Signing the exes yourself"). Without them the exes are left unsigned.
+          if ($env:SIGNING_PFX_BASE64) {
+            $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_PFX_BASE64))
+            $pw = ConvertTo-SecureString $env:SIGNING_PFX_PASSWORD -AsPlainText -Force
+            ./scripts/signing/Sign-EventTriage.ps1 -Path full, small -PfxPath $pfx -Password $pw
+            $c = [Security.Cryptography.X509Certificates.X509Certificate2]::new($pfx, $pw)
+            [IO.File]::WriteAllBytes((Join-Path (Resolve-Path out) 'EventTriage-signing.cer'), $c.Export('Cert'))
+            Remove-Item $pfx
+            "signed=true" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Output "::notice title=Signing::No SIGNING_PFX_BASE64 secret, so the exes are not signed."
+          }
           Compress-Archive -Path full/* -DestinationPath "out/EventTriage-$v-win-x64.zip"
           Compress-Archive -Path small/* -DestinationPath "out/EventTriage-$v-win-x64-small.zip"
           Copy-Item full/EventTriage.exe out/EventTriage.exe
@@ -76,6 +94,7 @@ jobs:
           - ``EventTriage.exe`` / ``rules.json`` on their own, if you just want the app.
 
           Windows SmartScreen may ask you to confirm the first run ("More info" > "Run anyway").
+          $(if ("${{ steps.publish.outputs.signed }}" -eq "true") { "`nThe exes are signed with a self-signed certificate. To trust it on a PC, download ``EventTriage-signing.cer`` and run ``scripts/signing/Trust-SigningCert.ps1`` as administrator.`n" })
 
           About EventTriage, and its code signing policy: https://biancolabs.org/#code-signing-policy
           "@
