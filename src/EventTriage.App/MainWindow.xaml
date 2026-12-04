@@ -179,8 +179,6 @@
                         ToolTip="Save a standalone HTML report"/>
                 <Button DockPanel.Dock="Right" Content="Export CSV" Margin="6,0,0,0" Command="{Binding ExportCsvCommand}"
                         ToolTip="Save every event to a CSV file"/>
-                <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Copy summary for ticket" Margin="18,0,0,0"
-                        Command="{Binding CopySummaryCommand}" ToolTip="Copy a plain-text summary ready to paste into a PSA ticket (Ctrl+Shift+C)"/>
             </DockPanel>
         </Border>
 

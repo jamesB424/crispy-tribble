@@ -81,7 +81,7 @@ testing. For the short version, see the [README](../README.md).
   seen since, and health checks that changed colour), with an "Only show events since baseline" filter. The
   ticket summary includes the comparison. Baselines are saved per computer under
   `%LOCALAPPDATA%\EventTriage\baselines\`.
-- **Copy summary for ticket** (Ctrl+Shift+C): computer name, OS build, uptime, time window, and flagged issues with
+- **Copy for ticket** (Ctrl+Shift+C): computer name, OS build, uptime, time window, and flagged issues with
   counts and last-seen times, as plain text.
 - **Export** all results to CSV, or to a standalone HTML report (no scripts or external files).
 - **Runs without admin**. If not elevated, System/Application results are shown, a banner explains that Security
