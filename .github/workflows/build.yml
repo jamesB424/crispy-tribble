@@ -74,6 +74,10 @@ jobs:
           & $exe --window 2h 2>$null
           if ($LASTEXITCODE -ne 4) { throw "Bad arguments should exit 4, got $LASTEXITCODE" }
           Write-Output "::notice title=CLI run::exit=$code overall=$($r.overall) flagged=$($r.flaggedCount) harmlessHidden=$($r.harmlessHidden) categories=$(@($r.categories).Count)"
+          $h = ($r.health | ForEach-Object { "$($_.status) $($_.name): $($_.value)" }) -join '%0A'
+          if ($h) { Write-Output "::notice title=CLI health::$h" }
+          # The checks above passed; don't let the deliberate non-zero exits leak into the step result.
+          exit 0
 
       - uses: actions/upload-artifact@v4
         with:
