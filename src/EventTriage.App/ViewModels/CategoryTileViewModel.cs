@@ -13,6 +13,7 @@ public sealed partial class CategoryTileViewModel(CategorySummary model) : Obser
     public string Category => Model.Category;
     public int Count => Model.Count;
     public StatusColor Status => Model.Status;
+    public string Glyph => Glyphs.ForCategory(Model.Category);
     public string LastSeenText => Model.LastSeen is null ? "None" : "Last " + Format.Timestamp(Model.LastSeen);
 
     /// <summary>Selected tiles filter the event list to that category.</summary>

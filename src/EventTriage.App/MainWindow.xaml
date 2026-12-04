@@ -30,6 +30,48 @@
             </Style.Triggers>
         </Style>
 
+        <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+        <Style x:Key="StatusDot" TargetType="Ellipse">
+            <Setter Property="Fill" Value="{DynamicResource Status.Green}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="{x:Static models:StatusColor.Amber}">
+                    <Setter Property="Fill" Value="{DynamicResource Status.Amber}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="{x:Static models:StatusColor.Red}">
+                    <Setter Property="Fill" Value="{DynamicResource Status.Red}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Overview / Events / Timeline switcher -->
+        <Style x:Key="TabPill" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource Fg.Primary}"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}"
+                                BorderThickness="1" CornerRadius="16" Padding="16,6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Bg.ControlHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Fg.OnAccent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="FlagBadge" TargetType="Border" BasedOn="{StaticResource Badge}">
             <Setter Property="Background" Value="{DynamicResource Status.Green}"/>
             <Style.Triggers>
@@ -93,8 +135,8 @@
             <RowDefinition Height="Auto"/>  <!-- toolbar -->
             <RowDefinition Height="Auto"/>  <!-- progress -->
             <RowDefinition Height="Auto"/>  <!-- banners -->
-            <RowDefinition Height="Auto"/>  <!-- dashboard -->
-            <RowDefinition Height="*"/>     <!-- groups + detail -->
+            <RowDefinition Height="Auto"/>  <!-- tab strip -->
+            <RowDefinition Height="*"/>     <!-- overview / events / timeline -->
             <RowDefinition Height="Auto"/>  <!-- status bar -->
         </Grid.RowDefinitions>
 
@@ -189,100 +231,122 @@
             </Border>
         </StackPanel>
 
-        <!-- Dashboard: verdict, what to do, then the detail panels (collapsed) -->
-        <Border Grid.Row="3" Margin="12,10,12,0" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}"
-                BorderThickness="1" CornerRadius="6">
-            <ScrollViewer MaxHeight="460" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="12,10">
+        <!-- Tab strip -->
+        <Border Grid.Row="3" Margin="12,10,12,0">
+            <StackPanel Orientation="Horizontal">
+                <RadioButton Style="{StaticResource TabPill}" GroupName="Tabs" Content="Overview"
+                             IsChecked="{Binding SelectedTab, Converter={x:Static conv:TabCheckedConverter.Instance}, ConverterParameter=0}"/>
+                <RadioButton Style="{StaticResource TabPill}" GroupName="Tabs" Content="{Binding EventsTabText}"
+                             IsChecked="{Binding SelectedTab, Converter={x:Static conv:TabCheckedConverter.Instance}, ConverterParameter=1}"/>
+                <RadioButton Style="{StaticResource TabPill}" GroupName="Tabs" Content="Timeline and more"
+                             IsChecked="{Binding SelectedTab, Converter={x:Static conv:TabCheckedConverter.Instance}, ConverterParameter=2}"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Overview: one big status, then a card per problem. Details on click. -->
+        <ScrollViewer Grid.Row="4" Margin="12,8,12,8" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Visibility="{Binding SelectedTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=0}">
             <StackPanel>
-                <!-- Verdict -->
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Clear filter" Margin="12,0,0,0" VerticalAlignment="Center"
-                            Command="{Binding ClearFiltersCommand}" Visibility="{Binding IsFiltered, Converter={StaticResource BoolToVisibility}}"/>
-                    <Border BorderThickness="5,0,0,0" Padding="10,4" ToolTip="{Binding TopIssuesLine}">
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="BorderBrush" Value="{DynamicResource Status.Green}"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding OverallStatus}" Value="{x:Static models:StatusColor.Amber}">
-                                        <Setter Property="BorderBrush" Value="{DynamicResource Status.Amber}"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding OverallStatus}" Value="{x:Static models:StatusColor.Red}">
-                                        <Setter Property="BorderBrush" Value="{DynamicResource Status.Red}"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <StackPanel>
-                            <TextBlock Text="{Binding Headline}" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock Text="{Binding VerdictSentence}" TextWrapping="Wrap" Foreground="{DynamicResource Fg.Muted}" Margin="0,2,0,0"/>
+                <!-- Big status -->
+                <Border Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="1" CornerRadius="8" Padding="18,14">
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Left" Width="64" Height="64" Margin="0,0,18,0" VerticalAlignment="Center">
+                            <Ellipse>
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{DynamicResource Status.Green}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding OverallStatus}" Value="{x:Static models:StatusColor.Amber}">
+                                                <Setter Property="Fill" Value="{DynamicResource Status.Amber}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding OverallStatus}" Value="{x:Static models:StatusColor.Red}">
+                                                <Setter Property="Fill" Value="{DynamicResource Status.Red}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="{Binding StatusGlyph}" FontFamily="{StaticResource IconFont}" FontSize="30" Foreground="White"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Copy for ticket" VerticalAlignment="Center"
+                                Command="{Binding CopySummaryCommand}" ToolTip="Copy a plain-text summary for the ticket (Ctrl+Shift+C)"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Headline}" FontSize="28" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding ShortSummary}" FontSize="14" Foreground="{DynamicResource Fg.Muted}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
-                    </Border>
-                </DockPanel>
+                    </DockPanel>
+                </Border>
 
-                <!-- Findings: what's wrong and what to do -->
-                <TextBlock Text="What's wrong and what to do" Style="{StaticResource SectionLabel}" Margin="0,12,0,6"
-                           Visibility="{Binding HasFindings, Converter={StaticResource BoolToVisibility}}"/>
-                <ItemsControl ItemsSource="{Binding Findings}"
-                              Visibility="{Binding HasFindings, Converter={StaticResource BoolToVisibility}}">
+                <!-- Problem cards -->
+                <ItemsControl ItemsSource="{Binding ProblemCards}" Margin="0,12,0,0"
+                              Visibility="{Binding HasProblemCards, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border BorderThickness="4,0,0,0" Padding="10,6" Margin="0,0,0,6" Background="{DynamicResource Bg.Control}">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="BorderBrush" Value="{DynamicResource Status.Amber}"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Severity}" Value="{x:Static models:StatusColor.Red}">
-                                                <Setter Property="BorderBrush" Value="{DynamicResource Status.Red}"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                                <StackPanel>
-                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource Fg.Primary}"/>
-                                    <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Margin="0,3,0,0" Foreground="{DynamicResource Fg.Primary}"/>
-                                    <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource Fg.Primary}">
-                                        <Run Text="What to do:" FontWeight="SemiBold"/> <Run Text="{Binding Fix, Mode=OneWay}"/>
-                                    </TextBlock>
-                                </StackPanel>
-                            </Border>
+                        <DataTemplate DataType="{x:Type vm:ProblemCardViewModel}">
+                            <Button Width="420" Margin="0,0,12,12" Padding="0" Command="{Binding ToggleCommand}" Cursor="Hand"
+                                    HorizontalContentAlignment="Stretch" ToolTip="Click for details">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="Bd" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}"
+                                                BorderThickness="1" CornerRadius="8" Padding="14,12">
+                                            <ContentPresenter/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Bg.ControlHover}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                                <DockPanel>
+                                    <Grid DockPanel.Dock="Left" Width="40" Height="40" Margin="0,0,12,0" VerticalAlignment="Top">
+                                        <Ellipse>
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse">
+                                                    <Setter Property="Fill" Value="{DynamicResource Status.Amber}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Status}" Value="{x:Static models:StatusColor.Red}">
+                                                            <Setter Property="Fill" Value="{DynamicResource Status.Red}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Status}" Value="{x:Static models:StatusColor.Green}">
+                                                            <Setter Property="Fill" Value="{DynamicResource Status.Green}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+                                        <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="White"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Grid>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource Fg.Primary}"/>
+                                        <TextBlock Text="{Binding ShortFix}" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource Fg.Muted}"
+                                                   MaxHeight="36" TextTrimming="WordEllipsis"
+                                                   Visibility="{Binding IsCollapsed, Converter={StaticResource BoolToVisibility}}"/>
+                                        <StackPanel Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisibility}}" Margin="0,6,0,0">
+                                            <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Foreground="{DynamicResource Fg.Primary}"
+                                                       Visibility="{Binding Detail, Converter={StaticResource NullToVisibility}}"/>
+                                            <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource Fg.Primary}"
+                                                       Visibility="{Binding Fix, Converter={StaticResource NullToVisibility}}">
+                                                <Run Text="What to do:" FontWeight="SemiBold"/> <Run Text="{Binding Fix, Mode=OneWay}"/>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Button>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <!-- Health: only the checks that aren't fine get a card -->
-                <ItemsControl ItemsSource="{Binding ProblemHealth}" Margin="0,6,0,0">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type vm:HealthItemViewModel}">
-                            <Border BorderThickness="4,0,0,0" Padding="10,6" Margin="0,0,0,6" Background="{DynamicResource Bg.Control}">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="BorderBrush" Value="{DynamicResource Status.Amber}"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Status}" Value="{x:Static models:StatusColor.Red}">
-                                                <Setter Property="BorderBrush" Value="{DynamicResource Status.Red}"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                                <StackPanel>
-                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                    <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Margin="0,3,0,0"
-                                               Visibility="{Binding Detail, Converter={StaticResource NullToVisibility}}"/>
-                                    <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding Fix, Converter={StaticResource NullToVisibility}}">
-                                        <Run Text="What to do:" FontWeight="SemiBold"/> <Run Text="{Binding Fix, Mode=OneWay}"/>
-                                    </TextBlock>
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <TextBlock Text="{Binding FineHealthText}" Foreground="{DynamicResource Status.Green}" TextWrapping="Wrap" Margin="0,2,0,4"
-                           Visibility="{Binding FineHealthText, Converter={StaticResource NullToVisibility}}"/>
-
-                <!-- Categories with events: click one to filter the list below -->
-                <TextBlock Text="Filter the event list by category" Style="{StaticResource SectionLabel}" Margin="0,10,0,6"
+                <!-- Areas: categories with events, click to see them -->
+                <TextBlock Text="In the event logs" Style="{StaticResource SectionLabel}" Margin="0,8,0,6"
                            Visibility="{Binding HasActiveTiles, Converter={StaticResource BoolToVisibility}}"/>
-                <ItemsControl ItemsSource="{Binding ActiveTiles}" Margin="0,0,0,4">
+                <ItemsControl ItemsSource="{Binding ActiveTiles}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <WrapPanel/>
@@ -290,27 +354,27 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:CategoryTileViewModel}">
-                            <Button Margin="0,0,6,6" Padding="0" ToolTip="{Binding ToolTipText}"
+                            <Button Margin="0,0,8,8" Padding="0" ToolTip="{Binding ToolTipText}" Cursor="Hand"
                                     Command="{Binding DataContext.ToggleCategoryCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding}">
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">
-                                        <Border x:Name="Bd" Background="{DynamicResource Bg.Control}" BorderBrush="{DynamicResource Border.Default}"
-                                                BorderThickness="1" CornerRadius="12" Padding="8,3,10,3">
+                                        <Border x:Name="Bd" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}"
+                                                BorderThickness="1" CornerRadius="16" Padding="10,5,14,5">
                                             <StackPanel Orientation="Horizontal">
-                                                <Border Width="9" Height="9" CornerRadius="5" Margin="0,0,6,0" VerticalAlignment="Center" Style="{StaticResource StatusStripe}"/>
-                                                <TextBlock Text="{Binding Category}" FontSize="12" Margin="0,0,6,0"/>
-                                                <TextBlock Text="{Binding Count}" FontSize="12" FontWeight="SemiBold"/>
+                                                <Grid Width="22" Height="22" Margin="0,0,8,0">
+                                                    <Ellipse Style="{StaticResource StatusDot}"/>
+                                                    <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="White"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Grid>
+                                                <TextBlock Text="{Binding Category}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <TextBlock Text="{Binding Count}" VerticalAlignment="Center" FontWeight="Bold"/>
                                             </StackPanel>
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
                                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Bg.ControlHover}"/>
                                             </Trigger>
-                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                                <Setter TargetName="Bd" Property="BorderThickness" Value="2"/>
-                                            </DataTrigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </Button.Template>
@@ -318,12 +382,17 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
 
-                <TextBlock Text="More detail" Style="{StaticResource SectionLabel}" Margin="0,8,0,4"
-                           Visibility="{Binding HasResult, Converter={StaticResource BoolToVisibility}}"/>
-
+        <!-- Timeline and more: the detail panels, open -->
+        <ScrollViewer Grid.Row="4" Margin="12,8,12,8" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Visibility="{Binding SelectedTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=2}">
+            <StackPanel>
+                <TextBlock Text="Nothing here yet. Run a scan." Foreground="{DynamicResource Fg.Muted}"
+                           Visibility="{Binding Result, Converter={StaticResource NullToVisibility}, ConverterParameter=Invert}"/>
                 <!-- Timeline: boots, restarts, crashes, updates, driver installs -->
-                <Expander Margin="0,0,0,8" IsExpanded="False"
+                <Expander Margin="0,0,0,8" IsExpanded="True"
                           Visibility="{Binding HasTimelineLines, Converter={StaticResource BoolToVisibility}}">
                     <Expander.Header>
                         <TextBlock Text="{Binding TimelineHeader}" Foreground="{DynamicResource Fg.Primary}"/>
@@ -338,7 +407,7 @@
                 </Expander>
 
                 <!-- App crashes grouped by program and faulting module -->
-                <Expander Margin="0,0,0,8" IsExpanded="False"
+                <Expander Margin="0,0,0,8" IsExpanded="True"
                           Visibility="{Binding HasAppCrashLines, Converter={StaticResource BoolToVisibility}}">
                     <Expander.Header>
                         <TextBlock Text="{Binding AppCrashHeader}" Foreground="{DynamicResource Fg.Primary}"/>
@@ -353,7 +422,7 @@
                 </Expander>
 
                 <!-- Graphics: adapters, live dumps, AMD/NVIDIA logs -->
-                <Expander Margin="0,0,0,8" IsExpanded="False"
+                <Expander Margin="0,0,0,8" IsExpanded="True"
                           Visibility="{Binding HasGpuLines, Converter={StaticResource BoolToVisibility}}">
                     <Expander.Header>
                         <TextBlock Text="{Binding GpuHeader}" Foreground="{DynamicResource Fg.Primary}"/>
@@ -368,7 +437,7 @@
                 </Expander>
 
                 <!-- Crash dumps and Reliability Monitor changes -->
-                <Expander Margin="0,0,0,8" IsExpanded="False"
+                <Expander Margin="0,0,0,8" IsExpanded="True"
                           Visibility="{Binding HasCrashLines, Converter={StaticResource BoolToVisibility}}">
                     <Expander.Header>
                         <TextBlock Text="{Binding CrashHeader}" Foreground="{DynamicResource Fg.Primary}"/>
@@ -381,13 +450,13 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </Expander>
-
             </StackPanel>
-            </ScrollViewer>
-        </Border>
+        </ScrollViewer>
 
-        <!-- Groups and detail pane -->
-        <Grid Grid.Row="4" Margin="12,10,12,8">
+
+        <!-- Events: groups and detail pane -->
+        <Grid Grid.Row="4" Margin="12,8,12,8"
+              Visibility="{Binding SelectedTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=1}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" MinWidth="420"/>
                 <ColumnDefinition Width="6"/>

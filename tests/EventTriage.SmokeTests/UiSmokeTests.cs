@@ -97,14 +97,30 @@ public class UiSmokeTests(ITestOutputHelper output)
         if (vm.Result is null) throw new Exception("No result after scan");
         if (vm.Groups.Count == 0) throw new Exception("No groups shown after scan");
 
-        // Expand a flagged group and select an event so the detail pane is populated.
+        // Overview first: big status and problem cards. Open the first card to show its detail.
+        if (vm.SelectedTab != MainViewModel.OverviewTab) throw new Exception("Should start on the Overview");
+        log.Add($"Overview: {vm.Headline} | {vm.ShortSummary} | {vm.ProblemCards.Count} card(s)");
+        if (vm.ProblemCards.FirstOrDefault() is { } card)
+        {
+            card.ToggleCommand.Execute(null);
+            if (!card.IsExpanded) throw new Exception("Clicking a problem card did not open it");
+        }
+        await Idle();
+        Screenshot(window, "02-scan-light.png");
+
+        vm.SelectedTab = MainViewModel.MoreTab;
+        await Idle();
+        Screenshot(window, "02c-timeline.png");
+
+        // Events tab: expand a flagged group and select an event so the detail pane is populated.
+        vm.SelectedTab = MainViewModel.EventsTab;
         var group = vm.Groups.FirstOrDefault(g => g.Source == "Application Error") ?? vm.Groups.First();
         group.IsExpanded = true;
         await Idle();
         group.SelectedEvent = group.Events.First();
         await Idle();
         if (vm.SelectedEvent is null) throw new Exception("Selecting a row did not update the detail pane");
-        Screenshot(window, "02-scan-light.png");
+        Screenshot(window, "02b-events-light.png");
 
         // Search filter (debounced).
         vm.SearchText = "EventTriageSmoke";
@@ -117,8 +133,10 @@ public class UiSmokeTests(ITestOutputHelper output)
 
         // Category tile filter.
         var tile = vm.Tiles.First(t => t.Category == "App crashes / hangs");
+        vm.SelectedTab = MainViewModel.OverviewTab;
         vm.ToggleCategoryCommand.Execute(tile);
         await Idle();
+        if (vm.SelectedTab != MainViewModel.EventsTab) throw new Exception("Clicking a category should open the Events tab");
         if (vm.Groups.SelectMany(g => g.Events).Any(e => e.Category != tile.Category)) throw new Exception("Category filter let other events through");
         vm.ClearFiltersCommand.Execute(null);
 
@@ -157,9 +175,13 @@ public class UiSmokeTests(ITestOutputHelper output)
         group = vm.Groups.FirstOrDefault(g => g.Source == "Application Error") ?? vm.Groups.First();
         group.IsExpanded = true;
         group.SelectedEvent = group.Events.First();
+        vm.SelectedTab = MainViewModel.OverviewTab;
         vm.IsDarkMode = true;
         await Idle();
         Screenshot(window, "04-scan-dark.png");
+        vm.SelectedTab = MainViewModel.EventsTab;
+        await Idle();
+        Screenshot(window, "04b-events-dark.png");
         vm.IsDarkMode = false;
         await Idle();
 
