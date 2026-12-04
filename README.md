@@ -18,7 +18,7 @@ Get the latest version from the **[Releases page](https://github.com/jamesB424/c
 | `EventTriage-<version>-win-x64.zip` | The app, the command-line tool (`EventTriageCli.exe`) and `rules.json`. |
 | `EventTriage-<version>-win-x64-small.zip` | The same, a few MB each, for PCs that already have the .NET 8 Desktop Runtime. |
 
-`rules.json` holds the rules. Keep it next to the exe if you want to edit them; without it the built-in rules are used.
+`rules.json` holds the rules. Keep it next to the exe to edit them; if it is missing, the app recreates it with the built-in rules.
 
 ## How to use it
 
