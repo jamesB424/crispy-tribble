@@ -59,7 +59,7 @@
                             Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}"/>
                 </StackPanel>
             </StackPanel>
-            <TextBox Text="{Binding ComputersText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="NoWrap"
+            <TextBox Text="{Binding ComputersText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top"
                      VerticalScrollBarVisibility="Auto" FontFamily="{StaticResource MonoFont}"
                      IsEnabled="{Binding IsBusy, Converter={x:Static conv:InverseBoolConverter.Instance}}"/>
         </DockPanel>
