@@ -194,6 +194,56 @@ EventTriageCli.exe --computers A,B,C | --computers-file PATH | --ad-group NAME
 Publish it with `dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-singlefile`
 (about 35 MB self-contained, plus `rules.json`). CI uploads it as the `EventTriageCli-win-x64` artifact.
 
+## Signing the exes yourself
+
+The release exes aren't signed, so Windows shows "Unknown publisher" and SmartScreen may ask you to confirm. On your
+own PCs you can sign them with a self-signed certificate. It only helps on PCs where you've installed your
+certificate; everywhere else they still look unsigned. The scripts are in `scripts/signing/` (get them with
+**Code > Download ZIP** on GitHub) and run in PowerShell on Windows. If PowerShell refuses to run them, first run
+`Set-ExecutionPolicy -Scope Process Bypass` in that window.
+
+**1. Make a certificate (once).** On your main PC:
+
+```powershell
+cd scripts\signing
+.\New-SigningCert.ps1
+```
+
+Choose a password when asked. This creates `%USERPROFILE%\EventTriage-signing\` with:
+
+- `EventTriage-signing.cer`: the public certificate. Copy this to your other PCs.
+- `EventTriage-signing.pfx`: the private key. Keep it (and your password) safe, and never put it in git or on a
+  shared drive. If it leaks, anyone can sign software your PCs will trust: delete it, untrust the old `.cer` with
+  `Trust-SigningCert.ps1 -Remove`, and make a new one.
+
+**2. Trust it on each PC (once per PC).** In an administrator PowerShell window, with the `.cer` copied over:
+
+```powershell
+.\Trust-SigningCert.ps1 -CerPath C:\path\to\EventTriage-signing.cer
+```
+
+This adds it to that PC's Trusted Root and Trusted Publishers stores. `-Remove` undoes it.
+
+**3. Sign the exes (after each download).**
+
+```powershell
+.\Sign-EventTriage.ps1 -Path C:\Tools\EventTriage
+```
+
+It signs every `EventTriage*.exe` in the folder, with a timestamp so the signature stays valid after the
+certificate expires. Check it with right-click > Properties > Digital Signatures, or
+`Get-AuthenticodeSignature C:\Tools\EventTriage\EventTriage.exe` (Status should be `Valid` on a PC that trusts
+your certificate).
+
+**Optional: let the release workflow sign for you.** In the repository on GitHub, go to Settings > Secrets and
+variables > Actions and add two secrets:
+
+- `SIGNING_PFX_BASE64`: the contents of `EventTriage-signing.pfx.base64.txt` (made in step 1).
+- `SIGNING_PFX_PASSWORD`: the password.
+
+Releases are then signed automatically and include `EventTriage-signing.cer`. Without the secrets, releases stay
+unsigned as before. Delete the `.base64.txt` file once the secret is saved.
+
 ## Health check thresholds
 
 | Check | Amber | Red | Source |

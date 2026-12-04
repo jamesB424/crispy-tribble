@@ -488,3 +488,8 @@ $RECYCLE.BIN/
 # EventTriage exports produced during local testing
 *.eventtriage.csv
 *.eventtriage.html
+
+# Code signing keys: never commit these (see scripts/signing)
+*.pfx
+*.p12
+*.pfx.base64.txt

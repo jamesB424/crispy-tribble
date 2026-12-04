@@ -84,6 +84,26 @@ jobs:
           $t = (& small/EventTriageCli.exe --quiet --exit-zero --no-health | Out-String)
           if ($t -notmatch 'EventTriage summary') { throw "Small CLI exe did not run" }
 
+      - name: Check the self-signing scripts
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'signing'
+          $pw = ConvertTo-SecureString 'ci-only-password' -AsPlainText -Force
+          ./scripts/signing/New-SigningCert.ps1 -OutDir $dir -Name 'EventTriage CI Test' -Years 1 -Password $pw
+          ./scripts/signing/Trust-SigningCert.ps1 -CerPath "$dir/EventTriage-signing.cer"
+          New-Item -ItemType Directory -Force signed | Out-Null
+          Copy-Item src/EventTriage.App/bin/Release/publish/win-x64/EventTriage.exe, small/EventTriageCli.exe signed/
+          ./scripts/signing/Sign-EventTriage.ps1 -Path signed -PfxPath "$dir/EventTriage-signing.pfx" -Password $pw
+          $bad = Get-ChildItem signed/*.exe | Get-AuthenticodeSignature | Where-Object { $_.Status -ne 'Valid' }
+          if ($bad) { $bad | Format-List Path, Status, StatusMessage | Out-String | Write-Output; throw 'Signed exe did not verify' }
+          $ts = (Get-AuthenticodeSignature signed/EventTriage.exe).TimeStamperCertificate
+          Write-Output "::notice title=Self-signing check::Signed and verified; timestamp from $($ts.Subject)"
+          & signed/EventTriageCli.exe --quiet --exit-zero --no-health | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Signed CLI exe did not run' }
+          ./scripts/signing/Trust-SigningCert.ps1 -CerPath "$dir/EventTriage-signing.cer" -Remove
+          Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=EventTriage CI Test' | Remove-Item
+          Remove-Item -Recurse -Force $dir, signed
+
       - name: Publish and run the command-line exe
         shell: pwsh
         run: |

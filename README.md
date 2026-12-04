@@ -20,6 +20,9 @@ Get the latest version from the **[Releases page](https://github.com/jamesB424/c
 
 `rules.json` holds the rules. Keep it next to the exe to edit them; if it is missing, the app recreates it with the built-in rules.
 
+Windows may say "Unknown publisher" because the exes aren't signed. To sign them for your own PCs, see
+[signing the exes yourself](docs/guide.md#signing-the-exes-yourself).
+
 ## How to use it
 
 1. Run `EventTriage.exe` on the PC (right-click > **Run as administrator** to include failed logons).
