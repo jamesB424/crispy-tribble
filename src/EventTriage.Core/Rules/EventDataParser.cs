@@ -48,7 +48,7 @@ public static class EventDataParser
         {
             foreach (var data in eventData.Elements().Where(e => e.Name.LocalName == "Data"))
             {
-                var value = data.Value.Trim();
+                var value = TextCleanup.StripBidiMarks(data.Value).Trim();
                 ordered.Add(value);
                 var name = data.Attribute("Name")?.Value;
                 if (!string.IsNullOrEmpty(name)) named[name] = value;
@@ -63,7 +63,7 @@ public static class EventDataParser
             {
                 foreach (var field in container.Elements())
                 {
-                    var value = field.Value.Trim();
+                    var value = TextCleanup.StripBidiMarks(field.Value).Trim();
                     ordered.Add(value);
                     named[field.Name.LocalName] = value;
                 }

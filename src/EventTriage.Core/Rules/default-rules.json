@@ -73,7 +73,7 @@
       "category": "BSOD / unexpected shutdown", "severity": "High",
       "title": "Unexpected restart",
       "explanation": "The PC rebooted without shutting down cleanly. Bugcheck code 0 usually means power loss, a held power button, or a hard hang; a non-zero code means a BSOD.",
-      "details": "Bugcheck code {BugcheckCode}"
+      "details": "Bugcheck code {BugcheckCode|bugcheck}"
     },
     {
       "sources": [ "BugCheck", "Microsoft-Windows-WER-SystemErrorReporting" ], "eventIds": [1001], "log": "System",

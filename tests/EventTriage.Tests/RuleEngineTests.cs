@@ -177,3 +177,59 @@ public class RuleLevelAndFormatTests
     public void Win32_formatter(string raw, string expectedPrefix) =>
         Assert.StartsWith(expectedPrefix, DetailTemplate.Win32Error(raw));
 }
+
+/// <summary>Cases taken from a real ticket summary on Windows 11 26H2.</summary>
+public class RealOutputRegressionTests
+{
+    private static readonly RuleEngine Engine = new(RuleSetLoader.LoadDefault());
+
+    [Theory]
+    [InlineData("%%2147943515", "error 1115")]   // HRESULT 0x8007045B wrapping Win32 1115
+    [InlineData("0x8007045B", "error 1115")]
+    [InlineData("-2147023781", "error 1115")]    // same HRESULT printed as a signed int
+    [InlineData("%%2147942402", "error 2")]      // 0x80070002
+    [InlineData("%%2147500037", "error 0x80004005")] // E_FAIL: not a wrapped Win32 code
+    [InlineData("%%50", "error 50")]
+    public void Hresult_service_codes_are_unwrapped(string raw, string expectedPrefix)
+    {
+        var text = DetailTemplate.Win32Error(raw)!;
+        Assert.StartsWith(expectedPrefix, text);
+        Assert.DoesNotContain("%%", text);
+    }
+
+    [Fact]
+    public void Hresult_in_service_7023_details()
+    {
+        var xml = TestData.Xml("Service Control Manager", 7023, [("param1", "Microsoft Usage and Quality Insights"), ("param2", "%%2147943515")]);
+        var match = Engine.Match(TestData.Event("Service Control Manager", 7023, xml: xml));
+        Assert.StartsWith("Service Microsoft Usage and Quality Insights: error 1115", match!.Details);
+    }
+
+    [Fact]
+    public void Unexpected_shutdown_dates_have_no_invisible_marks()
+    {
+        // EventLog 6008 as Windows 11 writes it: time and date padded with U+200E left-to-right marks.
+        var xml = TestData.Xml("EventLog", 6008, [(null, "6:20:25 PM"), (null, "‎12/‎3/‎2026"), (null, ""), (null, "")]);
+        var match = Engine.Match(TestData.Event("EventLog", 6008, xml: xml));
+        Assert.Equal("Previous shutdown at 6:20:25 PM on 12/3/2026", match!.Details);
+        Assert.DoesNotContain('‎', match.Details);
+    }
+
+    [Theory]
+    [InlineData("a‎b‏c‪d‮e⁦f⁩", "abcdef")]
+    [InlineData("plain", "plain")]
+    [InlineData("", "")]
+    [InlineData(null, "")]
+    public void Strip_bidi_marks(string? input, string expected) =>
+        Assert.Equal(expected, TextCleanup.StripBidiMarks(input));
+
+    [Theory]
+    [InlineData("0", "Bugcheck code 0 (no blue screen: power loss, hard reset or hang)")]
+    [InlineData("159", "Bugcheck code 0x0000009F")]
+    public void Kernel_power_bugcheck_code_is_explained(string code, string expected)
+    {
+        var xml = TestData.Xml("Microsoft-Windows-Kernel-Power", 41, [("BugcheckCode", code), ("PowerButtonTimestamp", "0")]);
+        var match = Engine.Match(TestData.Event("Microsoft-Windows-Kernel-Power", 41, level: EventLevelKind.Critical, xml: xml));
+        Assert.Equal(expected, match!.Details);
+    }
+}

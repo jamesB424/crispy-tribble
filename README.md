@@ -154,7 +154,8 @@ Details > XML) and copy `Provider Name`.
 - `{FieldName}` inserts a named `<Data Name="FieldName">` value from the event XML (case-insensitive).
 - `{#0}`, `{#1}`... insert data items by position, for classic events without names (e.g. Application Error 1000).
 - `{LogonType|logonType}` turns `3` into `3 (Network)`; `{param2|win32}` turns a Service Control Manager code
-  like `%%1053` into `error 1053: The service did not respond...`; `|upper` and `|lower` are also available.
+  like `%%1053` (or an HRESULT like `%%2147943515`) into `error 1053: The service did not respond...`;
+  `{BugcheckCode|bugcheck}` shows `0 (no blue screen: ...)` or a hex stop code; `|upper` and `|lower` also exist.
 - Missing values show as `-`. If none of the fields exist on an event, no details line is shown.
 
 If two rules match the same event, the first one in the file wins.

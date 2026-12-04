@@ -179,7 +179,7 @@ public sealed class EventLogCollector : IEventCollector
                 TimeCreated = Safe(() => record.TimeCreated) ?? DateTime.MinValue,
                 MachineName = Safe(() => record.MachineName) ?? computerName ?? Environment.MachineName,
                 RecordId = Safe(() => record.RecordId),
-                Message = message!,
+                Message = TextCleanup.StripBidiMarks(message),
                 Xml = xml,
             };
         }
