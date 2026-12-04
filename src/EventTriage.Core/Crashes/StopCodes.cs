@@ -56,6 +56,32 @@ public static class StopCodes
             "Clean-install the graphics driver (DDU), check GPU temperatures and power, remove GPU overclocks."),
         new(0x117, "VIDEO_TDR_TIMEOUT_DETECTED", "The graphics driver timed out (Windows recovered, live dump).",
             "Update the graphics driver, check GPU temperatures and power."),
+        new(0x119, "VIDEO_SCHEDULER_INTERNAL_ERROR", "The graphics scheduler found a fatal problem, almost always the GPU driver.",
+            "Clean-install the GPU driver, remove GPU tuning/overclocks, check GPU temperatures and power."),
+        new(0x141, "VIDEO_ENGINE_TIMEOUT_DETECTED", "A graphics engine stopped responding and Windows reset it (live dump, no blue screen).",
+            "Update or clean-install the GPU driver, remove GPU tuning/overclocks, check GPU temperatures and power cables."),
+        new(0x144, "BUGCODE_USB3_DRIVER", "The USB 3 driver stack hit a problem (often a live dump, no blue screen).",
+            "Update chipset and USB controller drivers and the BIOS; try another port or unplug hubs and docks."),
+        new(0x193, "VIDEO_DXGKRNL_LIVEDUMP", "The DirectX graphics kernel captured a live dump of a graphics problem.",
+            "Update or clean-install the GPU driver."),
+        new(0x142, "VIDEO_TDR_APPLICATION_BLOCKED", "An application was blocked from using the GPU after causing repeated graphics timeouts (live dump).",
+            "Update the application and the GPU driver; remove GPU tuning/overclocks."),
+        new(0x187, "VIDEO_DWMINIT_TIMEOUT_FALLBACK_BDD", "The display driver failed to start in time at boot, so Windows fell back to the basic display driver (live dump).",
+            "Clean-install the GPU driver (DDU or AMD Cleanup Utility first)."),
+        new(0x1A8, "VIDEO_DXGKRNL_BLACK_SCREEN_LIVEDUMP", "Windows detected a black screen from the graphics stack and captured a live dump.",
+            "Update or clean-install the GPU driver, check the display cable and monitor, and try another port."),
+        new(0x1B0, "VIDEO_MINIPORT_FAILED_LIVEDUMP", "The graphics driver reported a failure and Windows captured a live dump.",
+            "Update or clean-install the GPU driver; remove GPU tuning/overclocks."),
+        new(0x1B8, "VIDEO_MINIPORT_BLACK_SCREEN_LIVEDUMP", "The graphics driver reported a black screen and Windows captured a live dump.",
+            "Update or clean-install the GPU driver, check the display cable and monitor, and try another port."),
+        new(0x15E, "BUGCODE_NDIS_DRIVER_LIVE_DUMP", "A network driver hit a problem Windows recovered from (live dump).",
+            "Update the network or Wi-Fi driver."),
+        new(0x1A6, "BLUETOOTH_ERROR_RECOVERY_LIVEDUMP", "The Bluetooth stack recovered from an error (live dump).",
+            "Update the Bluetooth/Wi-Fi combo driver and chipset drivers."),
+        new(0x1F5, "APPLICATION_HANG_KERNEL_LIVEDUMP", "An application hung and Windows captured a kernel live dump.",
+            "Check Application Hang events for the program, then update it."),
+        new(0x161, "LIVE_SYSTEM_DUMP", "A live dump was taken on request (diagnostic tools), not a failure.",
+            "No fix needed unless other errors point somewhere."),
         new(0x124, "WHEA_UNCORRECTABLE_ERROR", "The hardware reported a fatal error (CPU, RAM, PCIe or bus).",
             "Check the WHEA-Logger events, remove overclocks/XMP, update the BIOS, test RAM, check temperatures and the PSU."),
         new(0x133, "DPC_WATCHDOG_VIOLATION", "A driver spent too long at DPC level. Often storage (SSD firmware, iaStor/storahci) or network drivers.",
@@ -73,6 +99,11 @@ public static class StopCodes
         new(0x1C8, "MANUALLY_INITIATED_POWER_BUTTON_HOLD", "The power button was held to force a crash dump while the PC was hung.",
             "Look for the reason it hung: storage, graphics and power events before this time."),
     }.ToDictionary(s => s.Code);
+
+    /// <summary>Graphics stack codes (TDRs, engine timeouts, black screens), blue screen or live dump.</summary>
+    private static readonly HashSet<uint> Graphics = [0x116, 0x117, 0x119, 0x141, 0x142, 0x187, 0x193, 0x1A8, 0x1B0, 0x1B8];
+
+    public static bool IsGraphics(uint code) => Graphics.Contains(code & 0x0FFFFFFF);
 
     public static StopCode Lookup(uint code) =>
         Table.TryGetValue(code, out var s) ? s

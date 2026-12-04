@@ -268,6 +268,49 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
+                <!-- Findings: conclusions across sources -->
+                <ItemsControl ItemsSource="{Binding Findings}" Margin="0,0,0,8"
+                              Visibility="{Binding HasFindings, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderThickness="4,0,0,0" Padding="10,6" Margin="0,0,0,6" Background="{DynamicResource Bg.Control}">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Status.Amber}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Severity}" Value="{x:Static models:StatusColor.Red}">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Status.Red}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource Fg.Primary}"/>
+                                    <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" FontSize="12" Margin="0,2,0,0" Foreground="{DynamicResource Fg.Primary}"/>
+                                    <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,2,0,0" Foreground="{DynamicResource Fg.Muted}">
+                                        <Run Text="Fix:" FontWeight="SemiBold"/> <Run Text="{Binding Fix, Mode=OneWay}"/>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- Graphics: adapters, live dumps, AMD/NVIDIA logs -->
+                <Expander Margin="0,0,0,8" IsExpanded="False"
+                          Visibility="{Binding HasGpuLines, Converter={StaticResource BoolToVisibility}}">
+                    <Expander.Header>
+                        <TextBlock Text="{Binding GpuHeader}" Foreground="{DynamicResource Fg.Primary}"/>
+                    </Expander.Header>
+                    <ItemsControl ItemsSource="{Binding GpuLines}" Margin="20,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" Margin="0,1" Foreground="{DynamicResource Fg.Primary}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Expander>
+
                 <!-- Crash dumps and Reliability Monitor changes -->
                 <Expander Margin="0,0,0,8" IsExpanded="False"
                           Visibility="{Binding HasCrashLines, Converter={StaticResource BoolToVisibility}}">

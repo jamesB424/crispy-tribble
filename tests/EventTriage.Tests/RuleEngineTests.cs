@@ -224,8 +224,8 @@ public class RealOutputRegressionTests
         Assert.Equal(expected, TextCleanup.StripBidiMarks(input));
 
     [Theory]
-    [InlineData("0", "Bugcheck code 0 (no blue screen: power loss, hard reset or hang)")]
-    [InlineData("159", "Bugcheck code 0x0000009F")]
+    [InlineData("0", "No blue screen (bugcheck 0)")]
+    [InlineData("159", "Stop code 0x0000009F")]
     public void Kernel_power_bugcheck_code_is_explained(string code, string expected)
     {
         var xml = TestData.Xml("Microsoft-Windows-Kernel-Power", 41, [("BugcheckCode", code), ("PowerButtonTimestamp", "0")]);

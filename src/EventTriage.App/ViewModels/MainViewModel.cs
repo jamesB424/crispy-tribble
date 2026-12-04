@@ -215,6 +215,7 @@ public sealed partial class MainViewModel : ObservableObject
             }, ct);
 
             var crashTask = Task.Run(() => CrashCollector.Collect(computer, window, DateTime.Now, ct), ct);
+            var gpuTask = Task.Run(() => GpuCollector.Collect(computer, window, DateTime.Now, ct), ct);
 
             var collected = await _collector.CollectAsync(request, progress, ct);
             var machine = await machineTask;
@@ -222,9 +223,11 @@ public sealed partial class MainViewModel : ObservableObject
             var health = await healthTask;
             ProgressText = "Reading crash dumps and Reliability Monitor...";
             var crashes = await crashTask;
+            ProgressText = "Checking graphics driver, live dumps and AMD/NVIDIA logs...";
+            var gpu = await gpuTask;
             ProgressText = "Analysing...";
             var analyzer = _analyzer;
-            var result = await Task.Run(() => analyzer.Analyze(collected.Events, machine, window, DateTime.Now, IsElevated, collected.LogStatuses, health, crashes), ct);
+            var result = await Task.Run(() => analyzer.Analyze(collected.Events, machine, window, DateTime.Now, IsElevated, collected.LogStatuses, health, crashes, gpu), ct);
             ApplyResult(result);
             ProgressText = $"Scan finished at {DateTime.Now:HH:mm:ss}.";
         }
@@ -260,8 +263,14 @@ public sealed partial class MainViewModel : ObservableObject
         Health = result.Health.Select(h => new HealthItemViewModel(h)).ToList();
         CrashLines = BuildCrashLines(result);
         CrashHeader = result.Crashes is { } cr
-            ? $"Crash dumps ({cr.Dumps.Count}) and software changes ({cr.Changes.Count}) in this window"
+            ? $"Crash dumps ({cr.Dumps.Count}) and software changes ({cr.NotableChanges.Count}) in this window"
             : "";
+        GpuLines = BuildGpuLines(result);
+        GpuHeader = result.Gpu is { } g
+            ? "Graphics: " + (g.Adapters.FirstOrDefault(a => a.Vendor == g.PrimaryVendor)?.Name ?? "adapter unknown") +
+              $" ({g.GraphicsLiveDumps.Count()} GPU live dump(s), {g.VendorLogs.Count} vendor log/dump file(s) with errors)"
+            : "";
+        Findings = result.Findings.ToList();
         OverallStatus = result.OverallStatus;
         SelectedEvent = null;
 
@@ -288,14 +297,52 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private string _crashHeader = "";
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasGpuLines))]
+    private IReadOnlyList<string> _gpuLines = [];
+
+    public bool HasGpuLines => GpuLines.Count > 0;
+
+    [ObservableProperty]
+    private string _gpuHeader = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFindings))]
+    private IReadOnlyList<EventTriage.Core.Analysis.Finding> _findings = [];
+
+    public bool HasFindings => Findings.Count > 0;
+
+    private static IReadOnlyList<string> BuildGpuLines(TriageResult result)
+    {
+        if (result.Gpu is not { } g) return [];
+        var lines = new List<string>();
+        foreach (var a in g.Adapters) lines.Add("Adapter: " + a.Text);
+        foreach (var d in g.LiveDumps)
+            lines.Add($"{d.Dump.Time:yyyy-MM-dd HH:mm}  Live dump {d.Dump.StopText}: {d.Dump.Stop.Meaning}  [{d.Component}\\{d.Dump.FileName}]");
+        if (g.OlderLiveDumpCount > 0) lines.Add($"{g.OlderLiveDumpCount} older live dump(s) in LiveKernelReports.");
+        foreach (var f in g.VendorLogs)
+        {
+            lines.Add(f.IsDump
+                ? $"{f.LastWrite:yyyy-MM-dd HH:mm}  Crash dump {f.Path}"
+                : $"{f.LastWrite:yyyy-MM-dd HH:mm}  {f.Path}: {f.ErrorCount} error line(s)");
+            foreach (var l in f.Samples.TakeLast(3)) lines.Add("      " + l.Text);
+        }
+        if (g.VendorLogs.Count == 0 && g.SearchedFolders.Count > 0)
+            lines.Add("No errors in AMD/NVIDIA logs written in this window (searched " + string.Join(", ", g.SearchedFolders) + ").");
+        foreach (var n in g.Notes) lines.Add("Note: " + n);
+        return lines;
+    }
+
     private static IReadOnlyList<string> BuildCrashLines(TriageResult result)
     {
         if (result.Crashes is not { } cr) return [];
         var lines = new List<string>();
         foreach (var d in cr.Dumps.OrderByDescending(d => d.Time))
             lines.Add($"{d.Time:yyyy-MM-dd HH:mm}  Blue screen {d.StopText}: {d.Stop.Meaning}  [{d.FileName}]");
-        foreach (var c in cr.Changes)
+        foreach (var c in cr.NotableChanges)
             lines.Add($"{c.Time:yyyy-MM-dd HH:mm}  {c.Product}: {c.Message}");
+        if (cr.StoreAppChangeCount > 0)
+            lines.Add($"({cr.StoreAppChangeCount} Microsoft Store app update(s) not shown)");
         foreach (var n in cr.Notes)
             lines.Add("Note: " + n);
         return lines;

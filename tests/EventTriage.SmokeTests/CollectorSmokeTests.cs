@@ -121,6 +121,20 @@ public class CollectorSmokeTests(ITestOutputHelper output)
     }
 
     [SmokeFact]
+    public void Gpu_insight_runs_on_real_windows()
+    {
+        var gpu = GpuCollector.Collect(null, TimeWindow.ThirtyDays, DateTime.Now);
+        foreach (var a in gpu.Adapters) output.WriteLine($"Adapter: {a.Text} | vendor {a.Vendor} | problem {a.ProblemCode}");
+        output.WriteLine($"Live dumps in window={gpu.LiveDumps.Count} older={gpu.OlderLiveDumpCount}");
+        output.WriteLine($"Vendor files={gpu.VendorLogs.Count} searched={string.Join("; ", gpu.SearchedFolders)}");
+        foreach (var n in gpu.Notes) output.WriteLine("  Note: " + n);
+        Assert.True(gpu.AdaptersChecked);
+        Assert.NotEmpty(gpu.Adapters);
+        var checks = EventTriage.Core.Gpu.GpuEvaluator.Checks(gpu, DateTime.Now);
+        Assert.Contains(checks, c => c.Name == "GPU driver");
+    }
+
+    [SmokeFact]
     public void Machine_info_is_populated()
     {
         var info = MachineInfoProvider.GetLocal();

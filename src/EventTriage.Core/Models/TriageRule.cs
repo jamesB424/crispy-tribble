@@ -16,6 +16,10 @@ public abstract class EventMatcher
     [JsonPropertyName("eventIds")]
     public List<int> EventIds { get; set; } = [];
 
+    /// <summary>Match every event ID from the source(s), e.g. all errors from a vendor's display driver.</summary>
+    [JsonPropertyName("anyEventId")]
+    public bool AnyEventId { get; set; }
+
     /// <summary>Optional log restriction ("System", "Application", "Security"). Null matches any log.</summary>
     [JsonPropertyName("log")]
     public string? Log { get; set; }
@@ -33,6 +37,17 @@ public abstract class EventMatcher
     /// </summary>
     [JsonPropertyName("messageContains")]
     public List<string>? MessageContains { get; set; }
+
+    /// <summary>
+    /// Optional EventData filters: every named item must match its regular expression (case-insensitive),
+    /// e.g. {"BugcheckCode": "^0$"}. Use "#0", "#1"... for unnamed items by position.
+    /// </summary>
+    [JsonPropertyName("data")]
+    public Dictionary<string, string>? Data { get; set; }
+
+    /// <summary>Optional exclusions: the entry does not apply if any of these EventData items match.</summary>
+    [JsonPropertyName("notData")]
+    public Dictionary<string, string>? NotData { get; set; }
 
     [JsonIgnore]
     public IEnumerable<string> AllSources =>

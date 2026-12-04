@@ -99,6 +99,22 @@ public static class RuleSetLoader
         }
     }
 
+    private static void CheckPatterns(EventMatcher m, string label, List<string> problems)
+    {
+        foreach (var (field, dict) in new[] { ("data", m.Data), ("notData", m.NotData) })
+        foreach (var (key, pattern) in dict ?? [])
+        {
+            try
+            {
+                _ = new System.Text.RegularExpressions.Regex(pattern);
+            }
+            catch (ArgumentException ex)
+            {
+                problems.Add($"{label}: \"{field}\" pattern for {key} is not a valid regular expression ({ex.Message}).");
+            }
+        }
+    }
+
     public static void Validate(RuleSet set)
     {
         var problems = new List<string>();
@@ -107,10 +123,11 @@ public static class RuleSetLoader
             var r = set.Rules[i];
             var label = $"Rule #{i + 1}" + (string.IsNullOrWhiteSpace(r.Title) ? "" : $" ({r.Title})");
             if (!r.AllSources.Any()) problems.Add($"{label}: needs \"source\" or \"sources\".");
-            if (r.EventIds is null || r.EventIds.Count == 0) problems.Add($"{label}: needs at least one entry in \"eventIds\".");
+            if (!r.AnyEventId && (r.EventIds is null || r.EventIds.Count == 0)) problems.Add($"{label}: needs at least one entry in \"eventIds\" (or \"anyEventId\": true).");
             if (string.IsNullOrWhiteSpace(r.Category)) problems.Add($"{label}: needs a \"category\".");
             if (!Enum.IsDefined(r.Severity)) problems.Add($"{label}: \"severity\" must be Low, Medium, High or Critical.");
             if (r.EscalateAtCount is <= 0) problems.Add($"{label}: \"escalateAtCount\" must be greater than 0.");
+            CheckPatterns(r, label, problems);
         }
 
         for (var i = 0; i < (set.Ignore ?? []).Count; i++)
@@ -118,7 +135,8 @@ public static class RuleSetLoader
             var r = set.Ignore![i];
             var label = $"Ignore entry #{i + 1}";
             if (!r.AllSources.Any()) problems.Add($"{label}: needs \"source\" or \"sources\".");
-            if (r.EventIds is null || r.EventIds.Count == 0) problems.Add($"{label}: needs at least one entry in \"eventIds\".");
+            if (!r.AnyEventId && (r.EventIds is null || r.EventIds.Count == 0)) problems.Add($"{label}: needs at least one entry in \"eventIds\" (or \"anyEventId\": true).");
+            CheckPatterns(r, label, problems);
         }
         set.Ignore ??= [];
 

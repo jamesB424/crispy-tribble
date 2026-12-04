@@ -99,7 +99,8 @@ public class AnalyzerTests
             TestData.Event("Application Error", 1000, "Application"),
             TestData.Event("Microsoft-Windows-WER-SystemErrorReporting", 1001, legacySource: "BugCheck"),
             TestData.Event("Microsoft-Windows-Kernel-Power", 41, level: EventLevelKind.Critical));
-        Assert.Equal("Top issues: Blue screen (BSOD) x1, Unexpected restart x1, Application crash x3", result.TopIssuesLine);
+        // The restart finding leads, then issues by severity and count.
+        Assert.Equal("Top issues: Unexpected restart at 2026-12-03 12:00 (cause not recorded), Blue screen (BSOD) x1, Unexpected restart x1", result.TopIssuesLine);
     }
 }
 

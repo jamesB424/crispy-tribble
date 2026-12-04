@@ -22,6 +22,9 @@ public sealed record CrashDumpInfo(
 /// <summary>A software install/update/removal from Reliability Monitor: "what changed before it broke".</summary>
 public sealed record ReliabilityChange(DateTime Time, string Product, string Source, string Message)
 {
+    /// <summary>Microsoft Store app updates ("9WZDNCRFJ3PT-MICROSOFT.ZUNEMUSIC"): frequent and rarely relevant.</summary>
+    public bool IsStoreApp => System.Text.RegularExpressions.Regex.IsMatch(Product, "^[0-9A-Z]{12}-");
+
     public string Text => $"{Format(Time)} {Product}" + (string.IsNullOrWhiteSpace(Message) ? "" : $": {Message}");
 
     private static string Format(DateTime t) => t.ToString("yyyy-MM-dd HH:mm");
@@ -39,6 +42,11 @@ public sealed class CrashInsight
     public double? StabilityIndex { get; init; }
 
     public IReadOnlyList<ReliabilityChange> Changes { get; init; } = [];
+
+    /// <summary>Changes worth showing: everything except Microsoft Store app updates.</summary>
+    public IReadOnlyList<ReliabilityChange> NotableChanges => Changes.Where(c => !c.IsStoreApp).ToList();
+
+    public int StoreAppChangeCount => Changes.Count(c => c.IsStoreApp);
 
     /// <summary>Why a source could not be read ("Minidump folder: access denied (run as administrator)").</summary>
     public IReadOnlyList<string> Notes { get; init; } = [];
