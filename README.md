@@ -1,423 +1,67 @@
 # EventTriage
 
-A Windows desktop tool for MSP technicians that answers "what's wrong with this PC?" in a few seconds.
-It pulls recent **Critical** and **Error** events from the System and Application logs (plus failed logons and
-lockouts from the Security log), groups them by source, and flags well-known culprits with a plain-English
-explanation, so you can see disk, BSOD, hardware, logon, service, crash, DNS and Group Policy problems at a glance
-and paste a clean summary into the ticket.
+**What's wrong with this PC?** EventTriage reads a Windows PC's event logs, picks out the problems that matter
+(failing disks, blue screens, power loss, crashing apps, network drops, slow startups...) and tells you in plain
+English what's wrong and what to do about it.
 
-Built with C# / WPF on .NET 8, MVVM (CommunityToolkit.Mvvm), and `System.Diagnostics.Eventing.Reader`.
+Built for MSP technicians: one exe, no install, and a summary you can paste straight into a ticket.
 
-![Main window after a scan](docs/screenshots/main-light.png)
+![EventTriage after a scan](docs/screenshots/main-light.png)
 
-![Dark mode](docs/screenshots/main-dark.png)
+## Download
 
-![Several PCs in one table](docs/screenshots/fleet.png)
+Get the latest version from the **[Releases page](https://github.com/jamesB424/crispy-tribble/releases/latest)**.
 
-<sub>Screenshots are taken by the Windows smoke test on a GitHub Actions runner (run the `build` workflow manually
-with "update screenshots" ticked to refresh them).</sub>
-
-## Features
-
-- **Collects events** with `EventLogReader` and structured XPath queries, newest first, on a background thread
-  with a progress indicator and Cancel (Esc). Time window: last 1 hour, 24 hours (default), 7 days or 30 days.
-  - System and Application: level 1 (Critical) and 2 (Error), **plus** any event ID a rule targets at any level
-    (WHEA 19, DNS Client 1014, disk 153 and similar are logged as Warnings, but you still want to see them).
-  - Security: only the event IDs the rules ask for (4625, 4740 by default), since those are Audit Failure / Info.
-  - Any other log a rule names (Wi-Fi drops from `WLAN-AutoConfig/Operational`, slow boots from
-    `Diagnostics-Performance/Operational`): only the event IDs the rules ask for. A log that doesn't exist on that
-    PC (no Wi-Fi log on a server) is skipped quietly.
-  - Timeline markers (boots, shutdowns, restarts and who asked for them, sleep, installed updates, driver and service
-    installs) are asked for by provider and ID. They feed the timeline only and never count as issues.
-- **Groups by source**: count, most recent occurrence, highest level, and category badges. Expand a group to see
-  each event (time, ID, level, flag, short message). Click an event for the full message and indented XML.
-- **Flags known culprits** from `rules.json` with a category badge, severity, plain-English explanation and
-  extracted details (for 4625: account, logon type and source IP).
-- **Dashboard**: one red/amber/green tile per category with counts and last-seen time (click a tile to filter),
-  and a one-line "Top issues" summary.
-- **Health checks** alongside the events: free space per drive, disk health (Storage/SMART), pending reboot, last
-  Windows update, antivirus (Defender or a third-party product via Security Center) and uptime. Each is a coloured
-  chip on the dashboard (hover for details and a suggested fix), a `Health:` block in the ticket summary, and part of
-  the overall red/amber/green.
-- **Findings**: conclusions drawn across sources, at the top of the dashboard and ticket summary. Each unclean
-  restart is paired up (Kernel-Power 41 with the EventLog 6008 from the same boot, plus any crash dump), so it reads
-  "Power loss or hard reset at 18:20 (no blue screen)" or "Blue screen DPC_WATCHDOG_VIOLATION at 18:20" instead of
-  two events to line up by hand. Graphics trouble in the hour before a restart turns it into "Hard reset right after
-  the graphics driver hung", and a graphics driver install shortly before the problems started is called out.
-  Hardware errors in the hour before a restart turn it into "Hard reset after hardware errors" with the hardware fix
-  first. Other findings: hardware errors in the window (WHEA by component, memory test failures, disk failure
-  predictions), programs that crash or hang 3+ times, repeated network drops, and slow startups with the apps,
-  drivers, services and Group Policy that slowed them.
-- **Hardware errors**: WHEA events are split into corrected PCIe, CPU and memory errors and fatal errors, with the
-  component, error type and, for PCIe, the device's vendor and ID (`Realtek device 10EC:C822`) pulled from the
-  message. Also flags Windows Memory Diagnostic failures, disks predicting their own failure (disk 52), Intel RST
-  controller timeouts, and the CPU being slowed by firmware (heat or a weak charger).
-- **App crash detail**: Application Error, Application Hang and .NET Runtime crashes grouped by program and faulting
-  module. Each module is labelled (the app itself, a Windows component, the NVIDIA/AMD/Intel graphics driver, a C++
-  or .NET runtime, an overlay such as RivaTuner or Discord, a security product's hook, or a third-party DLL loaded
-  into the app) and exception codes are named (`0xC0000005 (access violation)`), so the fix points the right way.
-- **Network checks**: DHCP failures, IP address conflicts, broken domain trust (Netlogon 3210), unreachable domain
-  controllers, Kerberos "wrong server" errors (stale DNS or duplicate SPNs), DNS registration failures, Wi-Fi drops
-  (disconnects the user or sleep asked for are left out), cable link down on Intel NICs and clock jumps.
-- **Slow boot and logon**: startups over 2 minutes and shutdowns over 1 minute from Windows' own Diagnostics-Performance
-  measurements, split into "before the desktop" and "after the desktop", and the apps, drivers, services and Group
-  Policy Windows measured as slowing them, worst first.
-- **Timeline**: one list, newest first, of boots, clean shutdowns, who asked for a restart and why, sleep and wake,
-  unexpected restarts and blue screens, installed updates, driver and service installs, software changes, GPU hangs,
-  app crashes, hardware errors, network drops and other serious issues. Repeats within an hour fold into one line
-  ("x6 until 14:20"). Shown in the app, the last 15 entries in the ticket summary, and in full in the HTML and JSON.
-- **Several PCs at once**: click **Several PCs...** (or use the CLI's `--computers`, `--computers-file` or
-  `--ad-group`) to scan a list of computers or an AD group four at a time and get one red/amber/green table, worst
-  first, with the headline finding for each. Double-click a computer to open its full results. A PC that can't be
-  reached shows as "Failed" without stopping the rest. Save the table as HTML or CSV.
-- **Graphics diagnostics**: the display adapter, driver version and date (amber if over a year old, red if Device
-  Manager reports a problem such as code 43), live kernel dumps in `C:\Windows\LiveKernelReports` (GPU timeouts and
-  black screens Windows recovered from without a blue screen), and a scan of AMD and NVIDIA's own log folders
-  (`C:\ProgramData\AMD`, `C:\AMD`, `%LOCALAPPDATA%\AMD`, `C:\ProgramData\NVIDIA`, `C:\ProgramData\NVIDIA Corporation`,
-  `%LOCALAPPDATA%\NVIDIA` and `NVIDIA Corporation`, for every user profile) for error lines and crash dumps written
-  in the time window. Shader caches are skipped. Vendor log formats aren't documented and change between driver
-  versions, so this is a keyword scan (error, failed, timeout, TDR, hang...) with the most recent lines shown.
-- **Crash insight**: reads the header of each blue-screen dump in `C:\Windows\Minidump` (and `MEMORY.DMP`) to show
-  the stop code by name, what it usually means, a suggested fix and the four parameters, without needing WinDbg.
-  Also shows Reliability Monitor's stability index and the software, update and driver installs in the time window,
-  so "the crashes started after X was installed" is easy to spot. Microsoft Store app updates are left out of that
-  list (the count is shown; the JSON export keeps them with `isStoreApp`). Reading dumps needs admin.
-- **Baseline compare**: after a fix, click **Save baseline**. The next scan of that computer shows a banner with what
-  happened since (events after the baseline, new kinds of issue marked **New**, issues that recurred, issues not
-  seen since, and health checks that changed colour), with an "Only show events since baseline" filter. The
-  ticket summary includes the comparison. Baselines are saved per computer under
-  `%LOCALAPPDATA%\EventTriage\baselines\`.
-- **Copy summary for ticket** (Ctrl+Shift+C): computer name, OS build, uptime, time window, and flagged issues with
-  counts and last-seen times, as plain text.
-- **Export** all results to CSV, or to a standalone HTML report (no scripts or external files).
-- **Runs without admin**. If not elevated, System/Application results are shown, a banner explains that Security
-  was skipped, and **Restart as administrator** relaunches it elevated with the same settings.
-- **Remote computer** (optional): query a domain machine by name using your current credentials.
-- **Search** (Ctrl+F) across source, event ID, level, message and flag details; "Flagged only" toggle.
-- **Dark mode**, following the Windows app theme until you choose.
-- Handles missing logs, access denied, unreadable records and missing message DLLs without stopping the scan;
-  each log reports its own status.
-
-## Requirements
-
-- Windows 10 or 11 (or Server 2016+), x64.
-- To build: [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) and optionally Visual Studio 2022
-  17.8+ with the ".NET desktop development" workload.
-- To run the published single-file exe: nothing else. It is self-contained.
-
-## Build and run
-
-```powershell
-git clone https://github.com/jamesB424/crispy-tribble.git EventTriage
-cd EventTriage
-dotnet build EventTriage.sln -c Release
-dotnet test tests/EventTriage.Tests
-dotnet run --project src/EventTriage.App
-```
-
-Or open `EventTriage.sln` in Visual Studio, set **EventTriage.App** as the startup project and press F5.
-
-### Download a release
-
-The repository's **Releases** page has ready-made zips: the self-contained exes plus `rules.json`, and the small
-runtime-dependent versions. To make a new release, either push a version tag
-(`git tag v1.1.0 && git push origin v1.1.0`) or open **Actions > release > Run workflow** and type the version. The
-workflow builds, runs the unit tests, stamps the version into the exes and publishes the release.
-
-### Publish a single-file exe
-
-```powershell
-dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-singlefile
-```
-
-Output: `src/EventTriage.App/bin/Release/publish/win-x64/`
-
-- `EventTriage.exe` (self-contained, about 70 MB, no .NET install needed)
-- `rules.json` (kept outside the exe so you can edit it)
-
-Copy both files to a USB stick or your RMM tool's file share. In Visual Studio, right-click the App project >
-Publish > `win-x64-singlefile`. The profile lives in `src/EventTriage.App/Properties/PublishProfiles/`.
-
-#### Smaller exe (needs .NET 8 installed)
-
-If the PCs you support already have the .NET 8 Desktop Runtime (`winget install Microsoft.DotNet.DesktopRuntime.8`),
-the `win-x64-small` profile builds a single-file exe of a few MB instead:
-
-```powershell
-dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-small   # bin/Release/publish/win-x64-small/
-dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-small
-```
-
-On a PC without the runtime, Windows shows a prompt with a download link instead of starting. CI uploads both
-small exes as the `EventTriage-small-win-x64` artifact, and the run summary lists the exact sizes.
-
-### Command line
-
-```
-EventTriage.exe [--computer NAME] [--window 1h|24h|7d|30d] [--no-scan]
-```
-
-The app scans the local machine for the last 24 hours on startup unless `--no-scan` is given.
-
-## Command-line mode (RMM and scripts)
-
-`EventTriageCli.exe` is a separate console exe with the same collection, rules and exports, and no window. Use it
-from an RMM script, a scheduled task, or PowerShell when you can't (or don't want to) remote in.
-
-```
-EventTriageCli.exe [-c NAME] [-w 1h|24h|7d|30d] [-f text|json|csv|html] [-o PATH] [-r rules.json]
-                   [--baseline PATH] [--save-baseline PATH] [--no-health] [--all-events] [--exit-zero] [-q]
-EventTriageCli.exe --computers A,B,C | --computers-file PATH | --ad-group NAME
-                   [--parallel N] [--reports-dir DIR] [-w ...] [-f text|json|csv|html] [-o PATH]
-```
-
-- Default output is the same plain-text ticket summary as "Copy summary for ticket", on standard output.
-- `-f json` gives machine-readable results (`overall`, `categories` with issues and counts, `logs`, flagged
-  `events`; `--all-events` includes every event). `schemaVersion` is bumped only on breaking changes.
-- Progress and warnings go to standard error, so standard output stays clean. `-q` silences them.
-- **Exit codes:** `0` green, `1` amber, `2` red, `3` scan failed (e.g. remote unreachable), `4` bad arguments.
-  An RMM monitor can alert on exit code 2. Use `--exit-zero` if your tool treats any non-zero exit as a failure.
-- Run elevated (RMM agents usually run as SYSTEM) to include the Security log.
-- `--save-baseline PATH` saves this scan as a baseline; `--baseline PATH` adds a "Since baseline" section to the text
-  and JSON output (new kinds of issue, recurring issues, issues not seen since, health changes). Both can be used
-  in the same run to compare with the last scan and then roll the baseline forward.
-- **Several computers**: `--computers PC01,PC02`, `--computers-file pcs.txt` (one per line, `#` comments) and
-  `--ad-group "Workstations"` (nested groups included, needs a domain-joined PC) can be combined. They're scanned
-  `--parallel N` at a time (default 4) and printed as one table, worst first, in the chosen `-f` format.
-  `--reports-dir DIR` also saves each PC's full HTML report, linked from the HTML table. The exit code is the worst
-  status; a PC that couldn't be scanned counts as amber, and `3` means none could be scanned.
-
-```powershell
-# RMM script: attach the summary to the ticket and alert on red
-.\EventTriageCli.exe -q > summary.txt; if ($LASTEXITCODE -eq 2) { exit 1001 }
-# Did the fix hold? Save a baseline now, compare next week
-.\EventTriageCli.exe -q --save-baseline C:\Temp\pc01-base.json
-.\EventTriageCli.exe -q --baseline C:\Temp\pc01-base.json
-# JSON for a dashboard
-.\EventTriageCli.exe -f json -w 7d -o C:\Temp\triage.json
-# Every workstation in an AD group, one HTML table with a full report per PC
-.\EventTriageCli.exe --ad-group "Workstations" -w 7d -f html -o C:\Temp\fleet.html --reports-dir C:\Temp\pcs
-```
-
-Publish it with `dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-singlefile`
-(about 35 MB self-contained, plus `rules.json`). CI uploads it as the `EventTriageCli-win-x64` artifact.
-
-## Health check thresholds
-
-| Check | Amber | Red | Source |
-|---|---|---|---|
-| Free space (each fixed drive) | under 15% or 15 GB | under 5% or 5 GB | `Win32_LogicalDisk` |
-| Disk health | a disk reports Warning | Unhealthy, or SMART predicts failure | `MSFT_PhysicalDisk`, `MSStorageDriver_FailurePredictStatus` (admin) |
-| Pending reboot | Windows servicing, Windows Update or computer rename pending | | registry (pending file renames alone are shown but stay green) |
-| Last Windows update | over 35 days | over 60 days | `Win32_QuickFixEngineering` |
-| Antivirus | signatures over 3 days old | over 7 days, or no active antivirus | `MSFT_MpComputerStatus`, `SecurityCenter2` |
-| Uptime | over 30 days | over 90 days | |
-
-| Blue screens | | any crash dump in the time window | `C:\Windows\Minidump\*.dmp`, `MEMORY.DMP` (admin; `\\NAME\ADMIN$` for remote) |
-| Stability index | under 6 | under 3 | `Win32_ReliabilityStabilityMetrics` (Reliability Monitor) |
-
-The crash dump check reads only the dump header (stop code, parameters, time), so it's quick even for a large
-`MEMORY.DMP`. Naming the exact faulting driver needs symbols and a stack walk; for that, open the dump in WinDbg and
-run `!analyze -v`. The software changes list comes from `Win32_ReliabilityRecords` (MSI installs and removals,
-Windows Update installs and failures, driver installs).
-
-A check that can't run (access denied, class missing on that Windows edition, Remote Registry off for a remote
-scan) shows as grey "Unknown" with the reason and never changes the overall colour. `EventTriageCli --no-health`
-skips them.
-
-## Permissions
-
-| What | Standard user | Administrator |
-|---|---|---|
-| System log | Yes | Yes |
-| Application log | Yes | Yes |
-| Security log (4625, 4740) | Skipped, with banner | Yes |
-
-The app is marked `asInvoker`; it never forces elevation. Use **Restart as administrator** in the banner when you
-need failed logons and lockouts.
-
-### Remote computers
-
-Type a computer name in the **Computer** box (blank means this PC) and press Scan or Enter. Requirements:
-
-- Your account is a local administrator on the target (or in its *Event Log Readers* group; Security also needs
-  admin or the "Manage auditing and security log" right).
-- The target's firewall allows the **Remote Event Log Management** inbound rules (RPC).
-- OS name/build come from the remote registry, which needs the *Remote Registry* service; if it is off, OS shows as
-  Unknown. Uptime comes from the latest Kernel-General 12 (OS started) event.
-
-If the machine can't be reached or refuses access, a red banner explains what to check.
-
-## Adding and editing rules
-
-Rules live in `rules.json` next to `EventTriage.exe`. Edit it in any text editor, then click **Reload rules** in the
-status bar (or restart). If the file is missing it is recreated from the built-in defaults; if it has a mistake,
-the app shows a banner with the line number and falls back to the built-in rules so a typo never breaks a triage.
-The defaults are in `src/EventTriage.Core/Rules/default-rules.json`.
-
-Comments (`//`) and trailing commas are allowed.
-
-```jsonc
-{
-  "categoryOrder": [ "Disk / storage", "BSOD / unexpected shutdown" ],
-  "rules": [
-    {
-      "source": "Microsoft-Windows-Security-Auditing",
-      "eventIds": [4625],
-      "log": "Security",
-      "category": "Failed logons / lockouts",
-      "severity": "Medium",
-      "title": "Failed logon",
-      "explanation": "Someone failed to log on. A few are typos; many can mean brute forcing or a stale saved password.",
-      "details": "Account {TargetDomainName}\\{TargetUserName}, logon type {LogonType|logonType}, source IP {IpAddress}",
-      "escalateAtCount": 10
-    }
-  ]
-}
-```
-
-| Field | Required | Meaning |
-|---|---|---|
-| `source` / `sources` | Yes (one of them) | Event provider/source name, or a list of names that share the rule. |
-| `eventIds` | Yes | One or more event IDs. |
-| `log` | No | `System`, `Application`, `Security`, or any other log name such as `Microsoft-Windows-WLAN-AutoConfig/Operational`. Leave out to match any log. Rules with `"log": "Security"` decide which Security event IDs are collected, and naming another log makes EventTriage read that log for the rule's IDs. |
-| `category` | Yes | Dashboard category. New category names get their own tile automatically. |
-| `severity` | No (default `Medium`) | `Low`, `Medium`, `High` or `Critical`. Low/Medium make the tile amber; High/Critical make it red. |
-| `title` | No | Short label for the badge and summary (defaults to the category). |
-| `explanation` | Recommended | Plain-English meaning and next steps, shown in the detail pane, report and tooltip. |
-| `details` | No | Template filled from the event's data (see below). |
-| `fix` | Recommended | Suggested fix or next step. Shown in the detail pane, under each issue in the ticket summary (`Fix: ...`), and in the HTML/CSV/JSON exports. |
-| `messageContains` | No | Only match events whose message or data contains one of these strings (case-insensitive). |
-| `levels` | No | Only match these levels: `Critical`, `Error`, `Warning`, `Information`, `AuditFailure`, `AuditSuccess`. Useful when a provider logs good news under the same ID (Ntfs 98 at Information means "volume is healthy", so the built-in rule only flags Critical/Error/Warning). |
-| `escalateAtCount` | No | When this many matching events are found, the issue counts as Critical (red), e.g. 10 failed logons. |
-| `data` | No | Only match when every listed event data item matches its regular expression (case-insensitive), e.g. `{ "BugcheckCode": "^0$" }`. Use `#0`, `#1`... for unnamed items. |
-| `notData` | No | Don't match when any listed data item matches, e.g. `{ "updateTitle": "^[0-9A-Z]{12}-" }` to skip Store apps. |
-| `anyEventId` | No | `true` matches every event ID from the source(s) instead of `eventIds`, e.g. all errors from `amdkmdag`. |
-
-**Source names are forgiving.** Matching ignores case, spaces, hyphens and a leading `Microsoft-Windows-`, and it
-checks both the provider name and the legacy `EventSourceName`. So `Kernel-Power`, `kernel power` and
-`Microsoft-Windows-Kernel-Power` are the same, `DNS Client` matches `Microsoft-Windows-DNS-Client`, and `BugCheck`
-matches the WER provider that logs blue screens. To find a name, open the event in EventTriage (or Event Viewer >
-Details > XML) and copy `Provider Name`.
-
-**Detail templates**
-
-- `{FieldName}` inserts a named `<Data Name="FieldName">` value from the event XML (case-insensitive).
-- `{#0}`, `{#1}`... insert data items by position, for classic events without names (e.g. Application Error 1000).
-- `{LogonType|logonType}` turns `3` into `3 (Network)`; `{param2|win32}` turns a Service Control Manager code
-  like `%%1053` (or an HRESULT like `%%2147943515`) into `error 1053: The service did not respond...`;
-  `{BugcheckCode|bugcheck}` shows `0 (no blue screen: ...)` or a hex stop code; `{#5|livekernel}` turns a
-  LiveKernelEvent code like `141` into `141 (VIDEO_ENGINE_TIMEOUT_DETECTED)`; `{BootTime|ms}` turns `183400` into
-  `183 s`; `{msg:Primary Device Name|pcidevice}` turns `PCI\VEN_10EC&DEV_C822...` into `Realtek device 10EC:C822`;
-  `|upper` and `|lower` also exist.
-- `{msg:Label}` takes the value after `Label:` in the event's message, for providers that put their details in the
-  text (WHEA's `Component:` and `Error Type:`). A label matches the end of the line's label, so `{msg:Component}` also
-  finds `Reported by component: Processor Core`.
-- A named field that isn't in the event data falls back to the message line with the same words, so
-  `{FriendlyName}` also finds `Friendly Name : Dropbox`.
-- Missing values show as `-`. If none of the fields exist on an event, no details line is shown.
-
-If two rules match the same event, the first one in the file wins.
-
-**Adding the Security log's "audit log cleared" event, for example:**
-
-```json
-{ "source": "Microsoft-Windows-Eventlog", "eventIds": [1102], "log": "Security",
-  "category": "Security changes", "severity": "High", "title": "Security log cleared",
-  "explanation": "Someone cleared the Security log. Check who, and whether it was expected.",
-  "details": "Cleared by {SubjectDomainName}\\{SubjectUserName}" }
-```
-
-### Known-harmless events (noise control)
-
-The `ignore` list in `rules.json` hides events that show up as Errors on healthy machines, such as DCOM 10016.
-They are left out of the dashboard, the grouped list and the "other events" count, and the ticket summary gets one
-line like `Known-harmless events hidden: 23 (DCOM 10016 x20, ESENT 455 x3)`. Tick **Show harmless** above the list to
-see them (greyed, with a "Harmless" badge and the reason); the CSV export always includes them.
-
-```json
-"ignore": [
-  { "source": "DistributedCOM", "eventIds": [10016], "log": "System",
-    "reason": "DCOM permission noise from built-in Windows components." }
-]
-```
-
-Ignore entries use the same `source`/`sources`, `eventIds`, `log`, `levels`, `messageContains`, `data` and `notData`
-fields as rules, plus a `reason`. A known-culprit rule always wins, so an event can never be both flagged and hidden
-(give the rule a `notData` filter to hand specific events over to the ignore list).
-Built-in entries: Microsoft Store app update failures (WindowsUpdateClient 20 for `9WZ...`-style app IDs), services
-stopped by shutdown (7023 with error 1115), Downloaded Maps Manager 7023, DCOM 10005, 10010 and 10016, ESENT 455/490,
-Security-SPP 16385, WMI 10, Perflib 1008/1023, Schannel 36887/36874.
-
-The ticket summary's last line lists the most common events no rule matched
-(`Other Critical/Error events not matching a known rule: 15 (SideBySide 33 x5, ...)`) so you can decide what deserves
-a rule or an ignore entry.
-
-`messageContains` (on rules or ignore entries) narrows a match to events whose message or data contains any of the
-given strings, case-insensitive, for example `["OUTLOOK.EXE", "WINWORD.EXE"]`.
-
-### Built-in rules
-
-| Category | Source and event IDs |
+| File | What it is |
 |---|---|
-| Disk / storage | disk 7, 11, 51, 52 (predicted failure), 153; storahci / stornvme 129; Intel RST (iaStor*) 9, 129; Ntfs 55, 98 (Warning or worse); volmgr 161 |
-| BSOD / unexpected shutdown | Kernel-Power 41 (split into "no blue screen" for bugcheck 0 and "after blue screen"); BugCheck 1001; EventLog 6008; volmgr 46 (crash dumps not set up) |
-| Hardware errors | WHEA-Logger 17 (PCIe), 19 (CPU), 47 (memory), 18 (fatal), any other WHEA error; MemoryDiagnostics-Results 1102, 1202; Kernel-Processor-Power 37 (CPU slowed by firmware) |
-| Failed logons / lockouts | Security 4625, 4740 |
-| Service failures | Service Control Manager 7000, 7001, 7023, 7031, 7034 |
-| App crashes / hangs | Application Error 1000, Application Hang 1002, .NET Runtime 1026 |
-| Network / DNS | DNS Client 1014, 8015/8018/8019/8020 (registration); Dhcp-Client 1001, 1002, 1003; Tcpip 4199 (IP conflict); NETLOGON 3210 (trust broken), 5719; Security-Kerberos 4; WLAN-AutoConfig 8002, 8003; Intel NIC 27 (link down) |
-| Group Policy | GroupPolicy 1129, 1085 |
-| Windows Update | WindowsUpdateClient 20 (install failed; Store app failures go to the harmless list) |
-| Display / drivers | Display 4101 (driver reset); nvlddmkm 153 (GPU reset), 13/14 (graphics exception), any other nvlddmkm error; any error from AMD's amdkmdag/amdkmdap/amdwddmg/atikmdag/amdfendr/amdlog; WER 1001 "LiveKernelEvent" with the code decoded |
-| Certificates / TLS | CertificateServicesClient-AutoEnrollment 6, 13; Schannel 36870 |
-| Time sync | Time-Service 36 (not synced for a day), 50 (clock off by 5+ seconds), 129, 134 (time source unreachable) |
-| Slow boot / logon | Diagnostics-Performance 100 (startup over 2 minutes), 101-110 (what slowed it), 200 (shutdown over 1 minute), 201-203 |
+| `EventTriage.exe` | Just the app. Download and run it. Nothing to install. |
+| `EventTriage-<version>-win-x64.zip` | The app, the command-line tool (`EventTriageCli.exe`) and `rules.json`. |
+| `EventTriage-<version>-win-x64-small.zip` | The same, a few MB each, for PCs that already have the .NET 8 Desktop Runtime. |
 
-Office and Teams crashes and hangs (Application Error 1000 / Application Hang 1002 for OUTLOOK.EXE, WINWORD.EXE,
-EXCEL.EXE and friends) get their own "Office app crash/hang" issue with Office-specific fixes.
+`rules.json` holds the rules. Keep it next to the exe if you want to edit them; without it the built-in rules are used.
 
-## Project structure
+## How to use it
 
-```
-EventTriage.sln
-├─ src/
-│  ├─ EventTriage.Core/         net8.0, no Windows APIs: models, rules.json loader, rule engine,
-│  │                            grouping/dashboard analysis, XPath query builder, ticket/CSV/HTML exporters
-│  ├─ EventTriage.Collection/   net8.0-windows: EventLogReader collector, elevation check/restart, machine info
-│  ├─ EventTriage.Cli/          console exe (EventTriageCli.exe) for scripts and RMM tools
-│  └─ EventTriage.App/          WPF app (MVVM): views, view models, themes, publish profile
-└─ tests/
-   ├─ EventTriage.Tests/        xUnit tests for rule matching, parsing, grouping, queries and exports (any OS)
-   └─ EventTriage.SmokeTests/   Windows-only: real event log reads and the real window (opt-in, see below)
-```
+1. Run `EventTriage.exe` on the PC (right-click > **Run as administrator** to include failed logons).
+   It scans the last 24 hours straight away.
+2. Read the top of the window: a one-line verdict, then **What's wrong and what to do**.
+3. Click **Copy summary for ticket**, or **Export HTML** for a report you can send.
 
-## Tests
+To check another PC, type its name in the **Computer** box. To check lots of PCs at once, click **Several PCs...**.
+
+## What it checks
+
+- **Crashes and restarts**: blue screens (with the stop code explained), power loss, hard resets.
+- **Hardware**: failing disks, memory errors, PCIe and CPU errors, overheating.
+- **Apps**: programs that keep crashing or hanging, and which DLL or driver is to blame.
+- **Graphics**: driver resets, GPU hangs, and AMD/NVIDIA log errors.
+- **Network**: Wi-Fi drops, DHCP and DNS problems, broken domain trust.
+- **Security**: failed logons, lockouts, and security agents that keep crashing.
+- **Slow startups**: which app, driver or service is slowing the boot.
+- **Health**: low disk space, disk health, pending reboot, Windows updates, antivirus, uptime.
+
+Known-harmless noise (like DCOM 10016) is hidden automatically.
+
+## From a script or RMM tool
 
 ```powershell
-dotnet test tests/EventTriage.Tests
+# Plain-text summary; exit code 0 = green, 1 = amber, 2 = red
+.\EventTriageCli.exe -q > summary.txt
+
+# HTML report for the last 7 days
+.\EventTriageCli.exe -w 7d -f html -o C:\Temp\report.html
+
+# A whole AD group in one table
+.\EventTriageCli.exe --ad-group "Workstations" -f html -o C:\Temp\fleet.html
 ```
 
-The unit tests cover every built-in rule, source-name normalisation, log restrictions, 4625/4740/1000 detail
-extraction, malformed XML, rule-file validation and fallback, query building, grouping, red/amber/green and
-escalation logic, and the ticket/CSV/HTML output.
+## More detail
 
-The smoke tests write two test events to the Application log and attempt one bad network logon, so they are skipped
-unless you opt in:
-
-```powershell
-$env:EVENTTRIAGE_SMOKE = "1"; dotnet test tests/EventTriage.SmokeTests
-```
-
-They read the real logs, open the real main window, run a scan, search, filter, export, switch to dark mode, fail
-on any WPF binding error, and save screenshots plus a sample ticket summary and reports to `smoke-artifacts/`.
-CI (`.github/workflows/build.yml`) runs both suites on `windows-latest` and uploads the published exe.
-
-## Troubleshooting
-
-- **"Security events skipped"**: run as administrator (button in the banner).
-- **A message says "The description for event ID ... could not be found"**: the provider's message DLL isn't on
-  this PC (common for remote scans or uninstalled software). The raw event data is shown underneath and the XML is
-  always available.
-- **"stopped at 20,000 events"**: a very noisy log; the newest 20,000 per log are kept. Use a shorter window.
-- **rules.json banner**: the message includes the line number of the problem.
+The **[full guide](docs/guide.md)** covers everything else:
+[all features](docs/guide.md#features),
+[command-line options](docs/guide.md#command-line-mode-rmm-and-scripts),
+[health check thresholds](docs/guide.md#health-check-thresholds),
+[permissions and remote PCs](docs/guide.md#permissions),
+[editing rules](docs/guide.md#adding-and-editing-rules),
+[building from source](docs/guide.md#build-and-run) and
+[troubleshooting](docs/guide.md#troubleshooting).
