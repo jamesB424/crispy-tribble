@@ -313,7 +313,7 @@
 
             <Border Grid.Column="0" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="1" CornerRadius="6">
                 <DockPanel>
-                    <DockPanel x:Name="ListToolbar" DockPanel.Dock="Top" Margin="10,8,10,6" LastChildFill="True">
+                    <DockPanel x:Name="ListToolbar" DockPanel.Dock="Top" Margin="10,8,10,6" LastChildFill="False">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button Style="{StaticResource LinkButton}" Content="Expand all" Command="{Binding ExpandAllCommand}" Margin="0,0,10,0"/>
                             <Button Style="{StaticResource LinkButton}" Content="Collapse all" Command="{Binding CollapseAllCommand}"/>
@@ -322,8 +322,9 @@
                         <CheckBox DockPanel.Dock="Right" Content="{Binding ShowHarmlessText}" IsChecked="{Binding ShowHarmless}" Margin="0,0,14,0"
                                   ToolTip="Include events on the known-harmless list in rules.json (DCOM 10016 and similar)"/>
                         <CheckBox DockPanel.Dock="Right" Content="Flagged only" IsChecked="{Binding FlaggedOnly}" Margin="12,0,14,0"/>
-                        <Grid>
-                            <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxWidth="420" HorizontalAlignment="Stretch">
+                    </DockPanel>
+                    <Grid DockPanel.Dock="Top" Margin="10,0,10,8">
+                            <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Stretch">
                                 <TextBox.InputBindings>
                                     <KeyBinding Key="Escape" Command="{Binding ClearFiltersCommand}"/>
                                 </TextBox.InputBindings>
@@ -332,16 +333,15 @@
                                        Foreground="{DynamicResource Fg.Muted}" FontStyle="Italic"
                                        Visibility="{Binding SearchText, Converter={StaticResource NullToVisibility}, ConverterParameter=Invert}"/>
                         </Grid>
-                    </DockPanel>
 
                     <!-- Column headings for the group rows -->
                     <Border DockPanel.Dock="Top" Background="{DynamicResource Bg.Header}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="0,1">
                         <Grid Margin="30,4,10,4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="80"/>
-                                <ColumnDefinition Width="110"/>
-                                <ColumnDefinition Width="150"/>
+                                <ColumnDefinition Width="60"/>
+                                <ColumnDefinition Width="105"/>
+                                <ColumnDefinition Width="140"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="Source" Foreground="{DynamicResource Fg.Muted}" FontWeight="SemiBold"/>
                             <TextBlock Grid.Column="1" Text="Events" Foreground="{DynamicResource Fg.Muted}" FontWeight="SemiBold"/>
@@ -375,14 +375,12 @@
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="80"/>
-                                                        <ColumnDefinition Width="110"/>
-                                                        <ColumnDefinition Width="150"/>
+                                                        <ColumnDefinition Width="60"/>
+                                                        <ColumnDefinition Width="105"/>
+                                                        <ColumnDefinition Width="140"/>
                                                     </Grid.ColumnDefinitions>
-                                                    <StackPanel Grid.Column="0" Orientation="Horizontal">
-                                                        <TextBlock Text="{Binding Source}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"
-                                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding LogsText}"/>
-                                                        <ItemsControl ItemsSource="{Binding Categories}" VerticalAlignment="Center">
+                                                    <DockPanel Grid.Column="0" ClipToBounds="True">
+                                                        <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding Categories}" VerticalAlignment="Center" Margin="0,0,6,0">
                                                             <ItemsControl.ItemsPanel>
                                                                 <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
                                                             </ItemsControl.ItemsPanel>
@@ -394,7 +392,9 @@
                                                                 </DataTemplate>
                                                             </ItemsControl.ItemTemplate>
                                                         </ItemsControl>
-                                                    </StackPanel>
+                                                        <TextBlock Text="{Binding Source}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding LogsText}"/>
+                                                    </DockPanel>
                                                     <TextBlock Grid.Column="1" Text="{Binding CountText}" VerticalAlignment="Center"/>
                                                     <TextBlock Grid.Column="2" Text="{Binding HighestLevelText}" Style="{StaticResource LevelText}" VerticalAlignment="Center"/>
                                                     <TextBlock Grid.Column="3" Text="{Binding LastSeenText}" VerticalAlignment="Center"/>
