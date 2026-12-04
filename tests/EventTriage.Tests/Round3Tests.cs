@@ -248,6 +248,11 @@ public class Round3Tests
     [InlineData("2026-12-03 11:19:58 Checking for errors: 0 errors found", false, null)]
     [InlineData("2026-12-03 11:19:58 Install succeeded", false, null)]
     [InlineData("Loaded profile 'Default'", false, null)]
+    [InlineData("#7(D)[2026-12-04 12:32:44,412]{000015FC}<NvpWatchdog>      Wait for 4 handles. Timeout = 4294967295", false, "2026-12-04 12:32:44")]
+    [InlineData("#3(W)[2026-12-04 12:32:44,694]{0000163C}<NvcRegistryStora> Failed to initialize RegistryStorage with status 2", false, "2026-12-04 12:32:44")]
+    [InlineData("#2(E)[2026-12-04 12:32:44,694]{0000163C}<NvcDisplay> Failed to start display session", true, "2026-12-04 12:32:44")]
+    [InlineData("[07:32:44.273 2026/12/04]ERROR! [nvtopps::WorkerManager::initialize]: Failed to initialize a worker", true, "2026-12-04 07:32:44")]
+    [InlineData("2026-12-04 07:32:44 [WARN] retrying after timeout", false, "2026-12-04 07:32:44")]
     public void Vendor_log_lines(string line, bool isError, string? time)
     {
         Assert.Equal(isError, VendorLogScanner.LooksLikeError(line));
@@ -301,11 +306,14 @@ public class Round3Tests
             Adapters = [new GpuAdapter("AMD Radeon RX 7800 XT", "32.0.21025.1024", new DateTime(2026, 9, 15), 0, null)],
             VendorLogs = [new VendorLogFile(GpuVendor.Amd, @"C:\ProgramData\AMD\Logs\kmd.log", Now.AddHours(-1), 1000, 4, [new VendorLogLine(Now.AddHours(-1), "2026-12-03 11:00:00 ERROR TDR")])],
         };
-        var result = Analyze(null, gpu);
+        // Vendor log lines alone aren't a finding; with a driver reset they back it up.
+        Assert.DoesNotContain(Analyze(null, gpu).Findings, f => f.Title.Contains("Graphics"));
+        var result = Analyze(null, gpu, DisplayReset(Now.AddHours(-1)));
         var json = System.Text.Json.JsonDocument.Parse(JsonReportBuilder.Build(result, false)).RootElement;
         Assert.Equal("Amd", json.GetProperty("gpu").GetProperty("adapters")[0].GetProperty("vendor").GetString());
         Assert.Equal(4, json.GetProperty("gpu").GetProperty("vendorFiles")[0].GetProperty("errorLines").GetInt32());
-        Assert.Equal("Graphics driver errors in vendor logs", json.GetProperty("findings")[0].GetProperty("title").GetString());
+        Assert.Equal("Graphics driver problems: 1 in this window", json.GetProperty("findings")[0].GetProperty("title").GetString());
+        Assert.Contains("4 error line(s) in AMD logs", json.GetProperty("findings")[0].GetProperty("detail").GetString());
         var html = HtmlReportBuilder.Build(result);
         Assert.Contains("<h2>Findings</h2>", html);
         Assert.Contains("<h2>Graphics</h2>", html);

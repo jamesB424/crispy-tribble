@@ -24,7 +24,8 @@ public static class FindingsBuilder
 
     private static readonly TimeSpan SameRestart = TimeSpan.FromMinutes(10);
 
-    public static IReadOnlyList<Finding> Build(IReadOnlyList<TriageEvent> events, CrashInsight? crashes, GpuInsight? gpu, int maxRestarts = 5)
+    public static IReadOnlyList<Finding> Build(IReadOnlyList<TriageEvent> events, CrashInsight? crashes, GpuInsight? gpu, int maxRestarts = 5,
+        IReadOnlyList<TriageEvent>? hidden = null, IReadOnlyList<EventTriage.Core.Health.HealthCheck>? health = null)
     {
         var findings = new List<Finding>();
         var gpuEvents = events.Where(IsGpuEvent).OrderBy(e => e.TimeCreated).ToList();
@@ -36,7 +37,8 @@ public static class FindingsBuilder
 
         if (HardwareTrouble(hardware) is { } hw) findings.Add(hw);
         if (NetworkDrops(events) is { } net) findings.Add(net);
-        if (SlowBoot(events) is { } boot) findings.Add(boot);
+        if (SlowBoot(events, hidden ?? []) is { } boot) findings.Add(boot);
+        if (SecurityAgentTrouble(events, health ?? []) is { } av) findings.Add(av);
 
         if (GpuTrouble(gpuEvents, liveDumps, gpu) is { } trouble) findings.Add(trouble);
         if (DriverChange(crashes, gpuEvents, liveDumps) is { } change) findings.Add(change);
@@ -208,37 +210,56 @@ public static class FindingsBuilder
         return long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ms) ? ms : null;
     }
 
+    /// <summary>A culprit has to cost at least this much to be worth a finding when the boot itself wasn't slow.</summary>
+    public const long SignificantDelayMs = 10_000;
+
+    private sealed record Culprit(string File, string? Friendly, TriageRule Rule, int Count, long Worst)
+    {
+        public string Label => string.IsNullOrWhiteSpace(Friendly) || Friendly.Equals(File, StringComparison.OrdinalIgnoreCase) ? File : $"{Friendly} ({File})";
+        public string? Security => KnownSoftware.SecurityProductOfProcess(File);
+        public bool IsWindows => KnownSoftware.IsWindowsProcess(File);
+    }
+
     /// <summary>
     /// Slow startups with what slowed them: the apps, drivers, services and policies that Windows itself measured
-    /// as taking longer than usual, worst first.
+    /// as taking longer than usual, worst first. Without a slow boot (over 2 minutes), only culprits that cost
+    /// 10 seconds or more make a finding, so a normal boot with a few slower-than-usual apps stays quiet.
     /// </summary>
-    private static Finding? SlowBoot(IReadOnlyList<TriageEvent> events)
+    private static Finding? SlowBoot(IReadOnlyList<TriageEvent> events, IReadOnlyList<TriageEvent> hidden)
     {
-        var boots = events.Where(e => e.EventId == 100 && e.Flag?.Rule.Category == BootCategory).OrderByDescending(e => e.TimeCreated).ToList();
-        var culprits = events.Where(e => e.Flag?.Rule.Category == BootCategory && e.EventId is >= 101 and <= 110).ToList();
-        if (boots.Count == 0 && culprits.Count < 3) return null;
+        bool IsPerf(TriageEvent e) => SourceName.Normalize(e.ProviderName) == SourceName.Normalize("Diagnostics-Performance");
+        var slowBoots = events.Where(e => e.EventId == 100 && e.Flag?.Rule.Category == BootCategory).OrderByDescending(e => e.TimeCreated).ToList();
+        var anyBoot = events.Concat(hidden).Where(e => e.EventId == 100 && IsPerf(e)).OrderByDescending(e => e.TimeCreated).FirstOrDefault();
+        var culpritEvents = events.Where(e => e.Flag?.Rule.Category == BootCategory && e.EventId is >= 101 and <= 110).ToList();
 
-        var named = culprits
-            .Select(e => (Event: e, Name: DetailTemplate.Field(EventDataParser.Parse(e.Xml), e.Message, "FriendlyName") ?? DetailTemplate.Field(EventDataParser.Parse(e.Xml), e.Message, "Name") ?? e.Flag!.Rule.DisplayTitle,
-                Ms: PerfMs(e, "DegradationTime") ?? 0))
-            .GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(g => (Name: g.Key, Rule: g.First().Event.Flag!.Rule, Count: g.Count(), Worst: g.Max(c => c.Ms)))
+        var culprits = culpritEvents
+            .Select(e =>
+            {
+                var data = EventDataParser.Parse(e.Xml);
+                var file = DetailTemplate.Field(data, e.Message, "Name") ?? DetailTemplate.Field(data, e.Message, "FriendlyName") ?? e.Flag!.Rule.DisplayTitle;
+                return (Event: e, File: file.Trim(), Friendly: DetailTemplate.Field(data, e.Message, "FriendlyName")?.Trim(), Ms: PerfMs(e, "DegradationTime") ?? 0);
+            })
+            .GroupBy(c => c.File, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new Culprit(g.First().File, g.Select(c => c.Friendly).FirstOrDefault(f => !string.IsNullOrWhiteSpace(f)),
+                g.First().Event.Flag!.Rule, g.Count(), g.Max(c => c.Ms)))
             .OrderByDescending(c => c.Worst).ThenByDescending(c => c.Count)
             .ToList();
+        var significant = culprits.Where(c => c.Worst >= SignificantDelayMs).ToList();
+        if (slowBoots.Count == 0 && significant.Count == 0) return null;
 
         string title;
         var severity = StatusColor.Amber;
         var detail = new List<string>();
-        if (boots.Count > 0)
+        if (slowBoots.Count > 0)
         {
-            var last = boots[0];
+            var last = slowBoots[0];
             var total = PerfMs(last, "BootTime");
             var main = PerfMs(last, "MainPathBootTime");
             var post = PerfMs(last, "BootPostBootTime");
-            var avg = boots.Select(b => PerfMs(b, "BootTime")).Where(v => v is not null).Select(v => v!.Value).DefaultIfEmpty().Average();
-            title = $"Slow startup: {boots.Count} boot(s) over 2 minutes, latest {Ms(total)}";
+            var avg = slowBoots.Select(b => PerfMs(b, "BootTime")).Where(v => v is not null).Select(v => v!.Value).DefaultIfEmpty().Average();
+            title = $"Slow startup: {slowBoots.Count} boot(s) over 2 minutes, latest {Ms(total)}";
             detail.Add($"Latest on {T(last.TimeCreated)}: {Ms(total)} in total, desktop after {Ms(main)}, usable {Ms(post)} after that." +
-                       (boots.Count > 1 ? $" Average of the slow boots: {Ms((long)avg)}." : ""));
+                       (slowBoots.Count > 1 ? $" Average of the slow boots: {Ms((long)avg)}." : ""));
             if (post is long p && main is long m && p > m)
                 detail.Add("Most of it is after the desktop appears, so startup apps and services are the place to look.");
             else if (main is not null)
@@ -247,28 +268,79 @@ public static class FindingsBuilder
         }
         else
         {
-            title = $"Startup slowed by {named.Count} app(s), driver(s) or service(s)";
+            var bootMs = anyBoot is null ? null : PerfMs(anyBoot, "BootTime");
+            title = $"Slow to start: {string.Join(", ", significant.Take(2).Select(c => c.File))}" + (bootMs is long b ? $" (boot took {Ms(b)})" : "");
+            if (bootMs is long b2) detail.Add($"The whole boot took {Ms(b2)}, but these started much slower than usual on it.");
         }
-        if (named.Count > 0)
-            detail.Add("Slowed by: " + string.Join(", ", named.Take(5).Select(c => $"{c.Name} ({CulpritKind(c.Rule)}, up to +{Ms(c.Worst)}{(c.Count > 1 ? $", {c.Count} boots" : "")})")) + ".");
 
-        var fix = named.Count > 0
-            ? $"Start with {named[0].Name}: {named[0].Rule.Fix} Then check the disk: a hard drive or a failing SSD makes every boot slow."
-            : boots[0].Flag!.Rule.Fix ?? "";
-        var time = boots.Count > 0 ? boots[0].TimeCreated : culprits.Max(c => c.TimeCreated);
+        var shown = (slowBoots.Count > 0 ? culprits : significant).Take(5).ToList();
+        if (shown.Count > 0)
+            detail.Add("Slowest: " + string.Join(", ", shown.Select(c => $"{c.Label} +{Ms(c.Worst)}{(c.Count > 1 ? $" ({c.Count} boots)" : "")}")) + ".");
+        // Windows' own processes (svchost, explorer, LogonUI) wait on something else; point at the first one that isn't.
+        var target = shown.FirstOrDefault(c => !c.IsWindows);
+        if (shown.Count > 0 && shown.All(c => c.IsWindows))
+            detail.Add("They're all parts of Windows, which are usually waiting on something else: the disk, a security agent, or a slow service.");
+
+        var fix = target is null
+            ? (slowBoots.FirstOrDefault()?.Flag!.Rule.Fix ?? "Check the disk (SMART, free space), update storage and chipset drivers, and look at which services start automatically.")
+            : target.Security is { } product
+                ? $"{target.File} is {product}'s agent. Security agents start early and check everything that starts after them, so don't disable it: update it, and ask the vendor (or check its console) about slow startup. Then look at the next ones on the list."
+                : $"Start with {target.Label}: " + CulpritFix(target) + " Then check the disk: a hard drive or a failing SSD makes every boot slow.";
+        var time = slowBoots.Count > 0 ? slowBoots[0].TimeCreated : culpritEvents.Max(c => c.TimeCreated);
         return new Finding(severity, title, string.Join(" ", detail), fix, time);
     }
 
-    private static string CulpritKind(TriageRule r) => r.DisplayTitle switch
+    private static string CulpritFix(Culprit c) => c.Rule.DisplayTitle switch
     {
-        "App slowed startup" => "startup app",
-        "Driver slowed startup" => "driver",
-        "Service slowed startup" => "service",
-        "Group Policy slowed startup or logon" => "Group Policy",
-        _ => "Windows startup step",
+        "App slowed startup" => "if it isn't needed at sign-in, turn it off in Task Manager > Startup apps (or set its service to Automatic (Delayed Start)); otherwise update it.",
+        _ => c.Rule.Fix ?? "update or remove the software it belongs to.",
     };
 
     private static string Ms(long? ms) => ms is long v ? DetailTemplate.Milliseconds(v.ToString(CultureInfo.InvariantCulture))! : "unknown";
+
+    /// <summary>
+    /// Antivirus/EDR services that keep crashing, and whether another security product is running alongside.
+    /// Two agents hooking the same files and processes is a classic cause of crashes, slow boots and hangs.
+    /// </summary>
+    private static Finding? SecurityAgentTrouble(IReadOnlyList<TriageEvent> events, IReadOnlyList<EventTriage.Core.Health.HealthCheck> health)
+    {
+        var crashes = events
+            .Where(e => e.EventId is 7031 or 7034 && SourceName.Normalize(e.DisplaySource) == SourceName.Normalize("Service Control Manager"))
+            .Select(e =>
+            {
+                var data = EventDataParser.Parse(e.Xml);
+                var name = data.Get("param1") ?? (data.Ordered.Count > 0 ? data.Ordered[0] : null);
+                return (Event: e, Service: name, Product: KnownSoftware.SecurityProductOfService(name));
+            })
+            .Where(x => x.Product is not null)
+            .ToList();
+        if (crashes.Count == 0) return null;
+
+        var products = crashes.GroupBy(c => c.Product!).OrderByDescending(g => g.Count()).ToList();
+        var others = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in products.Skip(1)) others.Add(p.Key);
+        // The Antivirus health check names the product Security Center sees as active ("Sentinel Agent on").
+        var av = health.FirstOrDefault(h => h.Name == "Antivirus")?.Value;
+        var activeProduct = KnownSoftware.SecurityProductOfService(av) ?? KnownSoftware.SecurityProductOfProcess(av?.Split(' ')[0]);
+        if (activeProduct is not null && !products.Any(p => p.Key == activeProduct)) others.Add(activeProduct);
+
+        var top = products[0];
+        var total = crashes.Count;
+        var crashText = string.Join(", ", products.Select(g => $"{g.First().Service} x{g.Count()}"));
+        var clash = others.Count > 0;
+        var title = clash
+            ? $"{top.Key} keeps crashing alongside {string.Join(" and ", others)}"
+            : $"{top.Key} keeps crashing";
+        if (total < 2 && !clash) return null; // one crash of one agent: the service failures list covers it
+        var detail = $"Security agent services crashed {total} time(s): {crashText} (last {T(crashes.Max(c => c.Event.TimeCreated))})." +
+                     (clash ? " Two security products on one PC can clash: each scans and hooks the other's files and processes." : "");
+        var fix = top.Key == "Microsoft Defender for Endpoint" && clash
+            ? "Make sure only one product is the active antivirus: with another AV in charge, Defender should be in passive mode (Defender for Endpoint onboarding sets this; check 'Get-MpComputerStatus' AMRunningMode). Add each product's recommended exclusions for the other, update both agents, and if it keeps crashing, open a ticket with the vendors with the crash times."
+            : clash
+                ? "Check that only one product is the active antivirus, add each vendor's recommended exclusions for the other, and update both agents. If crashes continue, send the crash times to the vendors."
+                : "Update the agent, check its console for errors on this PC, and reinstall it if it keeps crashing.";
+        return new Finding(StatusColor.Amber, title, detail, fix, crashes.Max(c => c.Event.TimeCreated));
+    }
 
     /// <summary>The fix of the most severe hardware rule involved.</summary>
     private static string HardwareFix(IReadOnlyList<TriageEvent> events) =>
@@ -291,7 +363,9 @@ public static class FindingsBuilder
     {
         var errorLines = gpu?.VendorLogs.Where(f => !f.IsDump).Sum(f => f.ErrorCount) ?? 0;
         var vendorDumps = gpu?.VendorLogs.Count(f => f.IsDump) ?? 0;
-        if (gpuEvents.Count == 0 && liveDumps.Count == 0 && errorLines == 0 && vendorDumps == 0) return null;
+        // Vendor log lines on their own aren't a finding: the logs are chatty and undocumented, so they only
+        // back up real trouble (driver resets, live dumps, vendor crash dumps). They're still listed under Graphics.
+        if (gpuEvents.Count == 0 && liveDumps.Count == 0 && vendorDumps == 0) return null;
 
         var vendor = gpu?.PrimaryVendor ?? GpuVendor.Other;
         var parts = new List<string>();

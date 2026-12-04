@@ -26,6 +26,7 @@ public sealed class TriageAnalyzer(RuleEngine engine)
         var events = new List<TriageEvent>();
         var ignored = new List<TriageEvent>();
         var markers = new List<TriageEvent>();
+        var normalBoots = new List<TriageEvent>();
         foreach (var e in collected)
         {
             e.Flag = Engine.Match(e);
@@ -39,7 +40,10 @@ public sealed class TriageAnalyzer(RuleEngine engine)
             // Rule IDs are collected at any level (e.g. WHEA 19 is a Warning), so drop non-error events
             // that turned out not to match a rule; they'd only be noise.
             if (e.Flag is null && e.Level is not (EventLevelKind.Critical or EventLevelKind.Error))
+            {
+                if (e.EventId == 100) normalBoots.Add(e); // still gives the slow startup finding its boot time
                 continue;
+            }
 
             if (e.Flag is null && Engine.MatchIgnore(e) is { } ignore)
             {
@@ -56,7 +60,7 @@ public sealed class TriageAnalyzer(RuleEngine engine)
 
         var categories = BuildCategories(events);
         var appCrashes = AppCrashAnalyzer.Build(events);
-        IReadOnlyList<Finding> findings = [.. FindingsBuilder.Build(events, crashes, gpu), .. AppCrashAnalyzer.Findings(appCrashes)];
+        IReadOnlyList<Finding> findings = [.. FindingsBuilder.Build(events, crashes, gpu, hidden: [.. ignored, .. normalBoots], health: health), .. AppCrashAnalyzer.Findings(appCrashes)];
 
         return new TriageResult
         {

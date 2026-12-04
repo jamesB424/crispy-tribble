@@ -268,8 +268,8 @@ public class Round4Tests
         var f = Assert.Single(result.Findings, x => x.Title.StartsWith("Slow startup"));
         Assert.Equal("Slow startup: 1 boot(s) over 2 minutes, latest 183 s", f.Title);
         Assert.Contains("startup apps and services are the place to look", f.Detail);
-        Assert.Contains("Slowed by: Some Agent Service (service, up to +31.0 s), Dropbox (startup app, up to +12.3 s), Old VPN Driver (driver, up to +900 ms).", f.Detail);
-        Assert.StartsWith("Start with Some Agent Service:", f.Fix);
+        Assert.Contains("Slowest: Some Agent Service (SomeAgent) +31.0 s, Dropbox (Dropbox.exe) +12.3 s, Old VPN Driver (oldvpn.sys) +900 ms.", f.Detail);
+        Assert.StartsWith("Start with Some Agent Service (SomeAgent):", f.Fix);
         Assert.Equal(StatusColor.Amber, f.Severity);
     }
 

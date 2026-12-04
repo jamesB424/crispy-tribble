@@ -18,8 +18,19 @@ public static partial class VendorLogScanner
     [GeneratedRegex(@"\b(no error|0 error|errors?\s*[:=]\s*0\b|without error|success|succeeded|error ?code\s*[:=]\s*0x0+\b|ErrorReporting|TdrDelay|TdrLevel)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NotErrors();
 
-    [GeneratedRegex(@"^\W{0,3}(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}[ T_]\d{1,2}:\d{2}(:\d{2})?|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}[ T_,]+\d{1,2}:\d{2}(:\d{2})?( ?[AP]M)?)")]
+    /// <summary>
+    /// A timestamp near the start of the line, after an optional prefix such as "#3(W)[" (NVIDIA containers).
+    /// Also NVIDIA's "[07:46:18.905 2026/12/03]" (time first) form.
+    /// </summary>
+    [GeneratedRegex(@"^.{0,12}?(?<![\d:])(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}[ T_]\d{1,2}:\d{2}(:\d{2})?|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}[ T_,]+\d{1,2}:\d{2}(:\d{2})?( ?[AP]M)?|(?<time>\d{1,2}:\d{2}:\d{2})(\.\d+)? (?<date>\d{4}/\d{1,2}/\d{1,2}))")]
     private static partial Regex LeadingTimestamp();
+
+    /// <summary>
+    /// A debug, info, trace or warning level marker at the start of the line: NVIDIA's "#7(D)" and "#3(W)",
+    /// or "[INFO]", "WARN:" and similar. Those lines aren't errors even when they say "failed" or "timeout".
+    /// </summary>
+    [GeneratedRegex(@"^.{0,40}?(\((D|I|W|V|T)\)|\[(DEBUG|DBG|INFO|INF|TRACE|TRC|VERBOSE|WARN|WARNING|WRN)\]|\b(DEBUG|INFO|TRACE|VERBOSE|WARN|WARNING)\b\s*[:|\]])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NonErrorLevel();
 
     private static readonly string[] Formats =
     [
@@ -32,11 +43,11 @@ public static partial class VendorLogScanner
     {
         var m = LeadingTimestamp().Match(line);
         if (!m.Success) return null;
-        var text = m.Groups[1].Value.Replace('_', ' ');
+        var text = m.Groups["time"].Success ? $"{m.Groups["date"].Value} {m.Groups["time"].Value}" : m.Groups[1].Value.Replace('_', ' ');
         return DateTime.TryParseExact(text, Formats, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var t) ? t : null;
     }
 
-    public static bool LooksLikeError(string line) => ErrorWords().IsMatch(line) && !NotErrors().IsMatch(line);
+    public static bool LooksLikeError(string line) => ErrorWords().IsMatch(line) && !NotErrors().IsMatch(line) && !NonErrorLevel().IsMatch(line);
 
     /// <summary>
     /// Error lines on or after <paramref name="since"/>. Lines without a timestamp count only if the file
