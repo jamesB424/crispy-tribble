@@ -1,0 +1,72 @@
+name: build
+
+on:
+  push:
+    branches: [ main, 'claude/**' ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build
+        run: dotnet build EventTriage.sln -c Release
+
+      - name: Unit tests (rule engine, exporters)
+        run: dotnet test tests/EventTriage.Tests -c Release --no-build --logger "console;verbosity=normal"
+
+      - name: Windows smoke tests (real event logs + WPF window)
+        run: dotnet test tests/EventTriage.SmokeTests -c Release --no-build --logger "console;verbosity=detailed" --logger "trx;LogFileName=smoke.trx" --results-directory smoke-artifacts
+        env:
+          EVENTTRIAGE_SMOKE: "1"
+          EVENTTRIAGE_ARTIFACTS: ${{ github.workspace }}\smoke-artifacts
+
+      - name: Summarise smoke results as annotations
+        if: always()
+        shell: pwsh
+        run: |
+          $dir = "smoke-artifacts"
+          $trx = Get-ChildItem $dir -Recurse -Filter smoke.trx | Select-Object -First 1
+          if ($trx) {
+            [xml]$x = Get-Content $trx.FullName
+            $c = $x.TestRun.ResultSummary.Counters
+            Write-Output "::notice title=Smoke tests::total=$($c.total) passed=$($c.passed) failed=$($c.failed) notExecuted=$($c.notExecuted)"
+            foreach ($r in $x.TestRun.Results.UnitTestResult) {
+              $out = ($r.Output.StdOut -replace "`r?`n", '%0A')
+              Write-Output "::notice title=$($r.testName -replace '.*\.', '') [$($r.outcome)]::$out"
+            }
+          }
+          if (Test-Path "$dir/ticket-summary.txt") {
+            $t = (Get-Content "$dir/ticket-summary.txt" -Raw) -replace "`r?`n", '%0A'
+            Write-Output "::notice title=Ticket summary from CI scan::$t"
+          }
+          if (Test-Path "$dir/binding-errors.txt") {
+            $b = @(Get-Content "$dir/binding-errors.txt").Count
+            Write-Output "::notice title=WPF binding messages::$b"
+          }
+
+      - name: Publish single-file exe
+        run: dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-singlefile
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EventTriage-win-x64
+          path: src/EventTriage.App/bin/Release/publish/win-x64/
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-artifacts
+          path: smoke-artifacts/
+          if-no-files-found: ignore

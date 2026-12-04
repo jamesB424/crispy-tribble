@@ -1,0 +1,71 @@
+using System.Text;
+using EventTriage.Core.Analysis;
+using EventTriage.Core.Models;
+
+namespace EventTriage.Core.Export;
+
+/// <summary>Plain-text summary formatted to paste into a PSA ticket.</summary>
+public static class TicketSummaryBuilder
+{
+    public static string Build(TriageResult result, int maxDetailsPerIssue = 3)
+    {
+        var sb = new StringBuilder();
+        var m = result.Machine;
+
+        sb.AppendLine("EventTriage summary");
+        sb.AppendLine("===================");
+        sb.AppendLine($"Computer:    {m.ComputerName}");
+        sb.AppendLine($"OS:          {m.OsDescription} (build {m.OsBuild})");
+        sb.AppendLine($"Uptime:      {Format.Duration(m.Uptime)}" + (m.LastBoot is DateTime boot ? $" (last boot {Format.Timestamp(boot)})" : ""));
+        sb.AppendLine($"Time window: {result.Window.Label} (to {Format.Timestamp(result.CollectedAt)})");
+        sb.AppendLine($"Overall:     {StatusWord(result.OverallStatus)}. {result.TopIssuesLine}");
+        sb.AppendLine();
+
+        var hits = result.Categories.Where(c => c.Count > 0).ToList();
+        if (hits.Count == 0)
+        {
+            sb.AppendLine("No known issues flagged.");
+        }
+        else
+        {
+            sb.AppendLine("Flagged issues:");
+            foreach (var c in hits.OrderByDescending(c => c.Status).ThenByDescending(c => c.Count))
+            {
+                sb.AppendLine($"[{StatusWord(c.Status).ToUpperInvariant()}] {c.Category}: {c.Count} event(s), last seen {Format.Timestamp(c.LastSeen)}");
+                foreach (var i in c.Issues)
+                {
+                    sb.AppendLine($"  - {i.Title}: {i.Count}x, last {Format.Timestamp(i.LastSeen)}" + (i.Escalated ? " (above threshold)" : ""));
+                    foreach (var (detail, count) in i.TopDetails.Take(maxDetailsPerIssue))
+                        sb.AppendLine($"      {detail}" + (count > 1 ? $" ({count}x)" : ""));
+                    if (i.TopDetails.Count > maxDetailsPerIssue)
+                        sb.AppendLine($"      ...and {i.TopDetails.Count - maxDetailsPerIssue} more");
+                }
+            }
+        }
+
+        var unflagged = result.Events.Count(e => e.Flag is null);
+        sb.AppendLine();
+        sb.AppendLine($"Other Critical/Error events not matching a known rule: {unflagged}");
+
+        foreach (var s in result.LogStatuses.Where(s => s.Outcome != LogOutcome.Success))
+            sb.AppendLine($"Note: {s.LogName} log {Describe(s)}");
+
+        return sb.ToString().TrimEnd() + Environment.NewLine;
+    }
+
+    public static string StatusWord(StatusColor status) => status switch
+    {
+        StatusColor.Red => "Red",
+        StatusColor.Amber => "Amber",
+        _ => "Green",
+    };
+
+    public static string Describe(LogCollectionStatus s) => s.Outcome switch
+    {
+        LogOutcome.Skipped => "skipped" + (s.Message is null ? "" : $" ({s.Message})"),
+        LogOutcome.AccessDenied => "not read: access denied" + (s.Message is null ? "" : $" ({s.Message})"),
+        LogOutcome.NotFound => "not found",
+        LogOutcome.Failed => "failed" + (s.Message is null ? "" : $": {s.Message}"),
+        _ => "OK",
+    };
+}

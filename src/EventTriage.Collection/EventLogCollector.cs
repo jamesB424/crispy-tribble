@@ -1,0 +1,236 @@
+using System.ComponentModel;
+using System.Diagnostics.Eventing.Reader;
+using System.Text;
+using EventTriage.Core.Models;
+using EventTriage.Core.Queries;
+using EventTriage.Core.Rules;
+
+namespace EventTriage.Collection;
+
+/// <summary>Reads Critical/Error and rule-targeted events with EventLogReader and structured XPath queries.</summary>
+public sealed class EventLogCollector : IEventCollector
+{
+    public static readonly string[] Logs = ["System", "Application", "Security"];
+    private static readonly int[] ErrorLevels = [1, 2];
+    private const int MaxConsecutiveReadFailures = 50;
+
+    public Task<CollectionResult> CollectAsync(CollectionRequest request, IProgress<CollectionProgress>? progress, CancellationToken cancellationToken) =>
+        // EventLogReader is synchronous; keep it off the UI thread.
+        Task.Run(() => Collect(request, progress, cancellationToken), cancellationToken);
+
+    private static CollectionResult Collect(CollectionRequest request, IProgress<CollectionProgress>? progress, CancellationToken ct)
+    {
+        using var session = request.IsRemote ? new EventLogSession(request.ComputerName!.Trim()) : new EventLogSession();
+        if (request.IsRemote)
+        {
+            progress?.Report(new CollectionProgress($"Connecting to {request.ComputerName}...", 0, 0));
+            VerifyRemote(session, request.ComputerName!.Trim());
+        }
+
+        var events = new List<TriageEvent>();
+        var statuses = new List<LogCollectionStatus>();
+
+        for (var i = 0; i < Logs.Length; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var log = Logs[i];
+            var basePercent = 100.0 * i / Logs.Length;
+
+            int[]? levels;
+            IReadOnlyList<int> ids;
+            if (log == "Security")
+            {
+                if (!request.IncludeSecurity)
+                {
+                    statuses.Add(new LogCollectionStatus(log, LogOutcome.Skipped, 0, request.SecuritySkipReason ?? "not running as administrator"));
+                    continue;
+                }
+                levels = null; // Security events are Audit Failure/Success, not Error; use rule IDs only.
+                ids = request.Engine.EventIdsForLog(log);
+                if (ids.Count == 0)
+                {
+                    statuses.Add(new LogCollectionStatus(log, LogOutcome.Skipped, 0, "no rules target the Security log"));
+                    continue;
+                }
+            }
+            else
+            {
+                levels = ErrorLevels;
+                // Include rule IDs at any level, e.g. WHEA 19 and DNS 1014 are logged as Warnings.
+                ids = request.Engine.EventIdsForLog(log)
+                    .Concat(request.Engine.RuleSet.Rules.Where(r => string.IsNullOrWhiteSpace(r.Log)).SelectMany(r => r.EventIds))
+                    .Distinct().ToList();
+            }
+
+            progress?.Report(new CollectionProgress($"Reading {log} log...", events.Count, basePercent));
+            var status = ReadLog(session, log, request, levels, ids, events, progress, basePercent, ct);
+            statuses.Add(status);
+        }
+
+        progress?.Report(new CollectionProgress($"Read {events.Count:N0} events.", events.Count, 100));
+        return new CollectionResult(events, statuses);
+    }
+
+    private static LogCollectionStatus ReadLog(
+        EventLogSession session, string log, CollectionRequest request, int[]? levels, IReadOnlyList<int> ids,
+        List<TriageEvent> sink, IProgress<CollectionProgress>? progress, double basePercent, CancellationToken ct)
+    {
+        var count = 0;
+        var malformed = 0;
+        var truncated = false;
+        try
+        {
+            var xml = EventQueryBuilder.BuildStructuredQuery(log, request.Window.Duration, levels, ids);
+            // Path is ignored for structured queries (they name the log), but passing it keeps errors readable.
+            var query = new EventLogQuery(log, PathType.LogName, xml)
+            {
+                Session = session,
+                ReverseDirection = true, // newest first, so the cap keeps the most recent events
+                TolerateQueryErrors = true,
+            };
+
+            using var reader = new EventLogReader(query);
+            var consecutiveFailures = 0;
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                EventRecord? record;
+                try
+                {
+                    record = reader.ReadEvent();
+                    consecutiveFailures = 0;
+                }
+                catch (EventLogException) when (++consecutiveFailures < MaxConsecutiveReadFailures)
+                {
+                    malformed++;
+                    continue;
+                }
+
+                if (record is null) break;
+                using (record)
+                {
+                    var e = Convert(record, log, request.ComputerName);
+                    if (e is null) { malformed++; continue; }
+                    sink.Add(e);
+                    count++;
+                }
+
+                if (count % 250 == 0)
+                    progress?.Report(new CollectionProgress($"Reading {log} log ({count:N0} events)...", sink.Count, basePercent));
+
+                if (count >= request.MaxEventsPerLog)
+                {
+                    truncated = true;
+                    break;
+                }
+            }
+
+            var note = new List<string>();
+            if (truncated) note.Add($"stopped at {request.MaxEventsPerLog:N0} events, newest kept");
+            if (malformed > 0) note.Add($"{malformed} unreadable event(s) skipped");
+            return new LogCollectionStatus(log, LogOutcome.Success, count, note.Count > 0 ? string.Join("; ", note) : null)
+            {
+                MalformedCount = malformed,
+                Truncated = truncated,
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (EventLogNotFoundException ex)
+        {
+            return new LogCollectionStatus(log, LogOutcome.NotFound, count, ex.Message);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            var msg = log == "Security"
+                ? "access denied; reading the Security log needs administrator rights"
+                : "access denied";
+            return new LogCollectionStatus(log, LogOutcome.AccessDenied, count, msg);
+        }
+        catch (EventLogException ex)
+        {
+            return new LogCollectionStatus(log, LogOutcome.Failed, count, ex.Message);
+        }
+    }
+
+    /// <summary>Converts one record. Returns null only if the record is unusable.</summary>
+    internal static TriageEvent? Convert(EventRecord record, string log, string? computerName)
+    {
+        try
+        {
+            var provider = Safe(() => record.ProviderName) ?? "Unknown";
+            var xml = Safe(() => record.ToXml()) ?? "";
+            var level = Safe(() => (int?)record.Level);
+            var keywords = Safe(() => record.Keywords);
+            var message = Safe(() => record.FormatDescription());
+
+            if (string.IsNullOrWhiteSpace(message))
+                message = FallbackMessage(record, provider);
+
+            return new TriageEvent
+            {
+                LogName = Safe(() => record.LogName) ?? log,
+                ProviderName = provider,
+                EventSourceName = EventXml.GetEventSourceName(xml),
+                EventId = record.Id,
+                Level = EventLevelKindExtensions.FromRaw(level, keywords),
+                TimeCreated = Safe(() => record.TimeCreated) ?? DateTime.MinValue,
+                MachineName = Safe(() => record.MachineName) ?? computerName ?? Environment.MachineName,
+                RecordId = Safe(() => record.RecordId),
+                Message = TextCleanup.StripBidiMarks(message),
+                Xml = xml,
+            };
+        }
+        catch (Exception ex) when (ex is EventLogException or InvalidOperationException or Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Like Event Viewer's "description could not be found" text, plus the raw data so nothing is lost.</summary>
+    private static string FallbackMessage(EventRecord record, string provider)
+    {
+        var sb = new StringBuilder();
+        sb.Append($"The description for event ID {record.Id} from source {provider} could not be found ");
+        sb.Append("(the provider's message file may be missing on this computer).");
+        var props = Safe(() => record.Properties);
+        if (props is { Count: > 0 })
+        {
+            sb.AppendLine().AppendLine().AppendLine("Event data:");
+            foreach (var p in props)
+                sb.AppendLine("  " + (p.Value?.ToString() ?? ""));
+        }
+        return sb.ToString().TrimEnd();
+    }
+
+    /// <summary>Message DLLs and malformed records throw from individual properties; treat that as "unknown".</summary>
+    private static T? Safe<T>(Func<T?> get)
+    {
+        try { return get(); }
+        catch (Exception ex) when (ex is EventLogException or InvalidOperationException or Win32Exception or UnauthorizedAccessException)
+        {
+            return default;
+        }
+    }
+
+    private static void VerifyRemote(EventLogSession session, string computer)
+    {
+        try
+        {
+            _ = session.GetLogInformation("System", PathType.LogName);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new RemoteConnectionException(
+                $"Access denied on {computer}. Your account needs to be a local administrator there (or in the Event Log Readers group).", ex);
+        }
+        catch (EventLogException ex)
+        {
+            throw new RemoteConnectionException(
+                $"Could not connect to {computer}: {ex.Message.Trim()} Check that the computer is on and the name is right, " +
+                "and that the firewall allows the \"Remote Event Log Management\" rules.", ex);
+        }
+    }
+}

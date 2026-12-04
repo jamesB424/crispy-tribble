@@ -1,1 +1,227 @@
-# crispy-tribble
+# EventTriage
+
+A Windows desktop tool for MSP technicians that answers "what's wrong with this PC?" in a few seconds.
+It pulls recent **Critical** and **Error** events from the System and Application logs (plus failed logons and
+lockouts from the Security log), groups them by source, and flags well-known culprits with a plain-English
+explanation, so you can see disk, BSOD, hardware, logon, service, crash, DNS and Group Policy problems at a glance
+and paste a clean summary into the ticket.
+
+Built with C# / WPF on .NET 8, MVVM (CommunityToolkit.Mvvm), and `System.Diagnostics.Eventing.Reader`.
+
+![Main window](docs/screenshots/main-light.png)
+<!-- Screenshot placeholder: docs/screenshots/main-light.png (main window after a scan, light mode) -->
+
+![Dark mode](docs/screenshots/main-dark.png)
+<!-- Screenshot placeholder: docs/screenshots/main-dark.png (same view in dark mode) -->
+
+## Features
+
+- **Collects events** with `EventLogReader` and structured XPath queries, newest first, on a background thread
+  with a progress indicator and Cancel (Esc). Time window: last 1 hour, 24 hours (default), 7 days or 30 days.
+  - System and Application: level 1 (Critical) and 2 (Error), **plus** any event ID a rule targets at any level
+    (WHEA 19, DNS Client 1014, disk 153 and similar are logged as Warnings, but you still want to see them).
+  - Security: only the event IDs the rules ask for (4625, 4740 by default), since those are Audit Failure / Info.
+- **Groups by source**: count, most recent occurrence, highest level, and category badges. Expand a group to see
+  each event (time, ID, level, flag, short message). Click an event for the full message and indented XML.
+- **Flags known culprits** from `rules.json` with a category badge, severity, plain-English explanation and
+  extracted details (for 4625: account, logon type and source IP).
+- **Dashboard**: one red/amber/green tile per category with counts and last-seen time (click a tile to filter),
+  and a one-line "Top issues" summary.
+- **Copy summary for ticket** (Ctrl+Shift+C): computer name, OS build, uptime, time window, and flagged issues with
+  counts and last-seen times, as plain text.
+- **Export** all results to CSV, or to a standalone HTML report (no scripts or external files).
+- **Runs without admin**. If not elevated, System/Application results are shown, a banner explains that Security
+  was skipped, and **Restart as administrator** relaunches it elevated with the same settings.
+- **Remote computer** (optional): query a domain machine by name using your current credentials.
+- **Search** (Ctrl+F) across source, event ID, level, message and flag details; "Flagged only" toggle.
+- **Dark mode**, following the Windows app theme until you choose.
+- Handles missing logs, access denied, unreadable records and missing message DLLs without stopping the scan;
+  each log reports its own status.
+
+## Requirements
+
+- Windows 10 or 11 (or Server 2016+), x64.
+- To build: [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) and optionally Visual Studio 2022
+  17.8+ with the ".NET desktop development" workload.
+- To run the published single-file exe: nothing else. It is self-contained.
+
+## Build and run
+
+```powershell
+git clone https://github.com/jamesB424/crispy-tribble.git EventTriage
+cd EventTriage
+dotnet build EventTriage.sln -c Release
+dotnet test tests/EventTriage.Tests
+dotnet run --project src/EventTriage.App
+```
+
+Or open `EventTriage.sln` in Visual Studio, set **EventTriage.App** as the startup project and press F5.
+
+### Publish a single-file exe
+
+```powershell
+dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-singlefile
+```
+
+Output: `src/EventTriage.App/bin/Release/publish/win-x64/`
+
+- `EventTriage.exe` (self-contained, about 70 MB, no .NET install needed)
+- `rules.json` (kept outside the exe so you can edit it)
+
+Copy both files to a USB stick or your RMM tool's file share. In Visual Studio, right-click the App project >
+Publish > `win-x64-singlefile`. The profile lives in `src/EventTriage.App/Properties/PublishProfiles/`.
+
+### Command line
+
+```
+EventTriage.exe [--computer NAME] [--window 1h|24h|7d|30d] [--no-scan]
+```
+
+The app scans the local machine for the last 24 hours on startup unless `--no-scan` is given.
+
+## Permissions
+
+| What | Standard user | Administrator |
+|---|---|---|
+| System log | Yes | Yes |
+| Application log | Yes | Yes |
+| Security log (4625, 4740) | Skipped, with banner | Yes |
+
+The app is marked `asInvoker`; it never forces elevation. Use **Restart as administrator** in the banner when you
+need failed logons and lockouts.
+
+### Remote computers
+
+Type a computer name in the **Computer** box (blank means this PC) and press Scan or Enter. Requirements:
+
+- Your account is a local administrator on the target (or in its *Event Log Readers* group; Security also needs
+  admin or the "Manage auditing and security log" right).
+- The target's firewall allows the **Remote Event Log Management** inbound rules (RPC).
+- OS name/build come from the remote registry, which needs the *Remote Registry* service; if it is off, OS shows as
+  Unknown. Uptime comes from the latest Kernel-General 12 (OS started) event.
+
+If the machine can't be reached or refuses access, a red banner explains what to check.
+
+## Adding and editing rules
+
+Rules live in `rules.json` next to `EventTriage.exe`. Edit it in any text editor, then click **Reload rules** in the
+status bar (or restart). If the file is missing it is recreated from the built-in defaults; if it has a mistake,
+the app shows a banner with the line number and falls back to the built-in rules so a typo never breaks a triage.
+The defaults are in `src/EventTriage.Core/Rules/default-rules.json`.
+
+Comments (`//`) and trailing commas are allowed.
+
+```jsonc
+{
+  "categoryOrder": [ "Disk / storage", "BSOD / unexpected shutdown" ],
+  "rules": [
+    {
+      "source": "Microsoft-Windows-Security-Auditing",
+      "eventIds": [4625],
+      "log": "Security",
+      "category": "Failed logons / lockouts",
+      "severity": "Medium",
+      "title": "Failed logon",
+      "explanation": "Someone failed to log on. A few are typos; many can mean brute forcing or a stale saved password.",
+      "details": "Account {TargetDomainName}\\{TargetUserName}, logon type {LogonType|logonType}, source IP {IpAddress}",
+      "escalateAtCount": 10
+    }
+  ]
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `source` / `sources` | Yes (one of them) | Event provider/source name, or a list of names that share the rule. |
+| `eventIds` | Yes | One or more event IDs. |
+| `log` | No | `System`, `Application` or `Security`. Leave out to match any log. Rules with `"log": "Security"` decide which Security event IDs are collected. |
+| `category` | Yes | Dashboard category. New category names get their own tile automatically. |
+| `severity` | No (default `Medium`) | `Low`, `Medium`, `High` or `Critical`. Low/Medium make the tile amber; High/Critical make it red. |
+| `title` | No | Short label for the badge and summary (defaults to the category). |
+| `explanation` | Recommended | Plain-English meaning and next steps, shown in the detail pane, report and tooltip. |
+| `details` | No | Template filled from the event's data (see below). |
+| `levels` | No | Only match these levels: `Critical`, `Error`, `Warning`, `Information`, `AuditFailure`, `AuditSuccess`. Useful when a provider logs good news under the same ID (Ntfs 98 at Information means "volume is healthy", so the built-in rule only flags Critical/Error/Warning). |
+| `escalateAtCount` | No | When this many matching events are found, the issue counts as Critical (red), e.g. 10 failed logons. |
+
+**Source names are forgiving.** Matching ignores case, spaces, hyphens and a leading `Microsoft-Windows-`, and it
+checks both the provider name and the legacy `EventSourceName`. So `Kernel-Power`, `kernel power` and
+`Microsoft-Windows-Kernel-Power` are the same, `DNS Client` matches `Microsoft-Windows-DNS-Client`, and `BugCheck`
+matches the WER provider that logs blue screens. To find a name, open the event in EventTriage (or Event Viewer >
+Details > XML) and copy `Provider Name`.
+
+**Detail templates**
+
+- `{FieldName}` inserts a named `<Data Name="FieldName">` value from the event XML (case-insensitive).
+- `{#0}`, `{#1}`... insert data items by position, for classic events without names (e.g. Application Error 1000).
+- `{LogonType|logonType}` turns `3` into `3 (Network)`; `{param2|win32}` turns a Service Control Manager code
+  like `%%1053` (or an HRESULT like `%%2147943515`) into `error 1053: The service did not respond...`;
+  `{BugcheckCode|bugcheck}` shows `0 (no blue screen: ...)` or a hex stop code; `|upper` and `|lower` also exist.
+- Missing values show as `-`. If none of the fields exist on an event, no details line is shown.
+
+If two rules match the same event, the first one in the file wins.
+
+**Adding the Security log's "audit log cleared" event, for example:**
+
+```json
+{ "source": "Microsoft-Windows-Eventlog", "eventIds": [1102], "log": "Security",
+  "category": "Security changes", "severity": "High", "title": "Security log cleared",
+  "explanation": "Someone cleared the Security log. Check who, and whether it was expected.",
+  "details": "Cleared by {SubjectDomainName}\\{SubjectUserName}" }
+```
+
+### Built-in rules
+
+| Category | Source and event IDs |
+|---|---|
+| Disk / storage | disk 7, 11, 51, 153; storahci / stornvme 129; Ntfs 55, 98 (Warning or worse); volmgr 161 |
+| BSOD / unexpected shutdown | Kernel-Power 41; BugCheck 1001; EventLog 6008 |
+| Hardware errors | WHEA-Logger 17, 18, 19, 47 |
+| Failed logons / lockouts | Security 4625, 4740 |
+| Service failures | Service Control Manager 7000, 7001, 7023, 7031, 7034 |
+| App crashes / hangs | Application Error 1000, Application Hang 1002 |
+| Network / DNS | DNS Client 1014 |
+| Group Policy | GroupPolicy 1129, 1085 |
+
+## Project structure
+
+```
+EventTriage.sln
+├─ src/
+│  ├─ EventTriage.Core/         net8.0, no Windows APIs: models, rules.json loader, rule engine,
+│  │                            grouping/dashboard analysis, XPath query builder, ticket/CSV/HTML exporters
+│  ├─ EventTriage.Collection/   net8.0-windows: EventLogReader collector, elevation check/restart, machine info
+│  └─ EventTriage.App/          WPF app (MVVM): views, view models, themes, publish profile
+└─ tests/
+   ├─ EventTriage.Tests/        xUnit tests for rule matching, parsing, grouping, queries and exports (any OS)
+   └─ EventTriage.SmokeTests/   Windows-only: real event log reads and the real window (opt-in, see below)
+```
+
+## Tests
+
+```powershell
+dotnet test tests/EventTriage.Tests
+```
+
+The unit tests cover every built-in rule, source-name normalisation, log restrictions, 4625/4740/1000 detail
+extraction, malformed XML, rule-file validation and fallback, query building, grouping, red/amber/green and
+escalation logic, and the ticket/CSV/HTML output.
+
+The smoke tests write two test events to the Application log and attempt one bad network logon, so they are skipped
+unless you opt in:
+
+```powershell
+$env:EVENTTRIAGE_SMOKE = "1"; dotnet test tests/EventTriage.SmokeTests
+```
+
+They read the real logs, open the real main window, run a scan, search, filter, export, switch to dark mode, fail
+on any WPF binding error, and save screenshots plus a sample ticket summary and reports to `smoke-artifacts/`.
+CI (`.github/workflows/build.yml`) runs both suites on `windows-latest` and uploads the published exe.
+
+## Troubleshooting
+
+- **"Security events skipped"**: run as administrator (button in the banner).
+- **A message says "The description for event ID ... could not be found"**: the provider's message DLL isn't on
+  this PC (common for remote scans or uninstalled software). The raw event data is shown underneath and the XML is
+  always available.
+- **"stopped at 20,000 events"**: a very noisy log; the newest 20,000 per log are kept. Use a shorter window.
+- **rules.json banner**: the message includes the line number of the problem.

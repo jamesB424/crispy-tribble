@@ -1,0 +1,454 @@
+<Window x:Class="EventTriage.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:EventTriage.App.ViewModels"
+        xmlns:conv="clr-namespace:EventTriage.App.Converters"
+        xmlns:models="clr-namespace:EventTriage.Core.Models;assembly=EventTriage.Core"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:MainViewModel, IsDesignTimeCreatable=False}"
+        Title="EventTriage" Width="1320" Height="860" MinWidth="960" MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Bg.Window}" Foreground="{DynamicResource Fg.Primary}"
+        FontFamily="Segoe UI" FontSize="13"
+        TextOptions.TextFormattingMode="Display">
+
+    <Window.Resources>
+        <conv:NullToVisibilityConverter x:Key="NullToVisibility"/>
+
+        <!-- Coloured stripe/fill by StatusColor (Red/Amber/Green). -->
+        <Style x:Key="StatusStripe" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Status.Green}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="{x:Static models:StatusColor.Amber}">
+                    <Setter Property="Background" Value="{DynamicResource Status.Amber}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="{x:Static models:StatusColor.Red}">
+                    <Setter Property="Background" Value="{DynamicResource Status.Red}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="FlagBadge" TargetType="Border" BasedOn="{StaticResource Badge}">
+            <Setter Property="Background" Value="{DynamicResource Status.Green}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding FlagStatus}" Value="{x:Static models:StatusColor.Amber}">
+                    <Setter Property="Background" Value="{DynamicResource Status.Amber}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding FlagStatus}" Value="{x:Static models:StatusColor.Red}">
+                    <Setter Property="Background" Value="{DynamicResource Status.Red}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="FlagPanel" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Status.GreenSoft}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Status.Green}"/>
+            <Setter Property="BorderThickness" Value="4,0,0,0"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding FlagStatus}" Value="{x:Static models:StatusColor.Amber}">
+                    <Setter Property="Background" Value="{DynamicResource Status.AmberSoft}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource Status.Amber}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding FlagStatus}" Value="{x:Static models:StatusColor.Red}">
+                    <Setter Property="Background" Value="{DynamicResource Status.RedSoft}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource Status.Red}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="Banner" TargetType="Border">
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="BorderThickness" Value="4,0,0,0"/>
+            <Setter Property="Margin" Value="12,8,12,0"/>
+        </Style>
+
+        <Style x:Key="LevelText" TargetType="TextBlock">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Level}" Value="{x:Static models:EventLevelKind.Critical}">
+                    <Setter Property="Foreground" Value="{DynamicResource Status.Red}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Level}" Value="{x:Static models:EventLevelKind.Error}">
+                    <Setter Property="Foreground" Value="{DynamicResource Status.Red}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Level}" Value="{x:Static models:EventLevelKind.AuditFailure}">
+                    <Setter Property="Foreground" Value="{DynamicResource Status.Amber}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <Window.InputBindings>
+        <KeyBinding Key="F5" Command="{Binding ScanCommand}"/>
+        <KeyBinding Key="Escape" Command="{Binding ScanCancelCommand}"/>
+        <KeyBinding Key="C" Modifiers="Ctrl+Shift" Command="{Binding CopySummaryCommand}"/>
+    </Window.InputBindings>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>  <!-- toolbar -->
+            <RowDefinition Height="Auto"/>  <!-- progress -->
+            <RowDefinition Height="Auto"/>  <!-- banners -->
+            <RowDefinition Height="Auto"/>  <!-- dashboard -->
+            <RowDefinition Height="*"/>     <!-- groups + detail -->
+            <RowDefinition Height="Auto"/>  <!-- status bar -->
+        </Grid.RowDefinitions>
+
+        <!-- Toolbar -->
+        <Border Grid.Row="0" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="0,0,0,1" Padding="12,8">
+            <DockPanel LastChildFill="False">
+                <TextBlock DockPanel.Dock="Left" Text="EventTriage" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,20,0"/>
+
+                <TextBlock DockPanel.Dock="Left" Text="Computer" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource Fg.Muted}"/>
+                <Grid DockPanel.Dock="Left" Width="170" VerticalAlignment="Center"
+                      ToolTip="Leave blank for this computer, or enter a domain computer name to query it remotely (needs admin rights there and the Remote Event Log Management firewall rules).">
+                    <TextBox x:Name="ComputerBox" Text="{Binding ComputerName, UpdateSourceTrigger=PropertyChanged}"
+                             IsEnabled="{Binding IsBusy, Converter={x:Static conv:InverseBoolConverter.Instance}}">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Enter" Command="{Binding ScanCommand}"/>
+                        </TextBox.InputBindings>
+                    </TextBox>
+                    <TextBlock Text="This computer" Margin="8,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                               Foreground="{DynamicResource Fg.Muted}" FontStyle="Italic"
+                               Visibility="{Binding ComputerName, Converter={StaticResource NullToVisibility}, ConverterParameter=Invert}"/>
+                </Grid>
+
+                <TextBlock DockPanel.Dock="Left" Text="Time window" VerticalAlignment="Center" Margin="14,0,6,0" Foreground="{DynamicResource Fg.Muted}"/>
+                <ComboBox x:Name="WindowBox" DockPanel.Dock="Left" Width="130" VerticalAlignment="Center"
+                          ItemsSource="{Binding TimeWindows}" SelectedItem="{Binding SelectedWindow}" DisplayMemberPath="Label"
+                          IsEnabled="{Binding IsBusy, Converter={x:Static conv:InverseBoolConverter.Instance}}"/>
+
+                <Button DockPanel.Dock="Left" Style="{StaticResource AccentButton}" Content="_Scan" Margin="12,0,0,0" MinWidth="80"
+                        Command="{Binding ScanCommand}" ToolTip="Collect events now (F5)"/>
+                <Button DockPanel.Dock="Left" Content="Cancel" Margin="6,0,0,0"
+                        Command="{Binding ScanCancelCommand}"
+                        Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}"/>
+
+                <Button DockPanel.Dock="Right" Content="Export HTML" Margin="6,0,0,0" Command="{Binding ExportHtmlCommand}"
+                        ToolTip="Save a standalone HTML report"/>
+                <Button DockPanel.Dock="Right" Content="Export CSV" Margin="6,0,0,0" Command="{Binding ExportCsvCommand}"
+                        ToolTip="Save every event to a CSV file"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Copy summary for ticket" Margin="18,0,0,0"
+                        Command="{Binding CopySummaryCommand}" ToolTip="Copy a plain-text summary ready to paste into a PSA ticket (Ctrl+Shift+C)"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Progress -->
+        <ProgressBar Grid.Row="1" IsIndeterminate="{Binding IsBusy}"
+                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}"/>
+
+        <!-- Banners -->
+        <StackPanel Grid.Row="2">
+            <Border Style="{StaticResource Banner}" Background="{DynamicResource Status.RedSoft}" BorderBrush="{DynamicResource Status.Red}"
+                    Visibility="{Binding ErrorMessage, Converter={StaticResource NullToVisibility}}">
+                <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap"/>
+            </Border>
+
+            <Border Style="{StaticResource Banner}" Background="{DynamicResource Status.AmberSoft}" BorderBrush="{DynamicResource Status.Amber}"
+                    Visibility="{Binding ShowSecurityBanner, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Restart as administrator" Command="{Binding RestartAsAdminCommand}" Margin="12,0,0,0"/>
+                    <TextBlock VerticalAlignment="Center" TextWrapping="Wrap">
+                        <Run FontWeight="SemiBold" Text="Security events skipped."/>
+                        <Run Text="EventTriage isn't running as administrator, so failed logons (4625) and lockouts (4740) aren't included. System and Application results are complete."/>
+                    </TextBlock>
+                </DockPanel>
+            </Border>
+
+            <Border Style="{StaticResource Banner}" Background="{DynamicResource Status.AmberSoft}" BorderBrush="{DynamicResource Status.Amber}"
+                    Visibility="{Binding RulesWarning, Converter={StaticResource NullToVisibility}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Edit rules.json" Command="{Binding OpenRulesFileCommand}" Margin="12,0,0,0"/>
+                    <TextBlock Text="{Binding RulesWarning}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </DockPanel>
+            </Border>
+
+            <Border Style="{StaticResource Banner}" Background="{DynamicResource Status.InfoSoft}" BorderBrush="{DynamicResource Accent}"
+                    Visibility="{Binding LogWarning, Converter={StaticResource NullToVisibility}}">
+                <TextBlock Text="{Binding LogWarning}" TextWrapping="Wrap"/>
+            </Border>
+        </StackPanel>
+
+        <!-- Dashboard -->
+        <Border Grid.Row="3" Margin="12,10,12,0" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}"
+                BorderThickness="1" CornerRadius="6" Padding="10">
+            <StackPanel>
+                <ItemsControl ItemsSource="{Binding Tiles}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:CategoryTileViewModel}">
+                            <Button Margin="0,0,8,8" Width="168" Padding="0" ToolTip="{Binding ToolTipText}"
+                                    Command="{Binding DataContext.ToggleCategoryCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    CommandParameter="{Binding}" HorizontalContentAlignment="Stretch">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="Bd" Background="{DynamicResource Bg.Control}" BorderBrush="{DynamicResource Border.Default}"
+                                                BorderThickness="1" CornerRadius="5" ClipToBounds="True">
+                                            <DockPanel>
+                                                <Border DockPanel.Dock="Top" Height="5" Style="{StaticResource StatusStripe}" CornerRadius="4,4,0,0"/>
+                                                <StackPanel Margin="10,6,10,8">
+                                                    <TextBlock Text="{Binding Category}" Foreground="{DynamicResource Fg.Muted}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding Count}" FontSize="24" FontWeight="Bold"/>
+                                                    <TextBlock Text="{Binding LastSeenText}" Foreground="{DynamicResource Fg.Muted}" FontSize="11"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Bg.ControlHover}"/>
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                                <Setter TargetName="Bd" Property="BorderThickness" Value="2"/>
+                                            </DataTrigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Clear filter" Margin="12,0,0,0" VerticalAlignment="Center"
+                            Command="{Binding ClearFiltersCommand}" Visibility="{Binding IsFiltered, Converter={StaticResource BoolToVisibility}}"/>
+                    <Border BorderThickness="4,0,0,0" Padding="8,4">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="BorderBrush" Value="{DynamicResource Status.Green}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding OverallStatus}" Value="{x:Static models:StatusColor.Amber}">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Status.Amber}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding OverallStatus}" Value="{x:Static models:StatusColor.Red}">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Status.Red}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding TopIssuesLine}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    </Border>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Groups and detail pane -->
+        <Grid Grid.Row="4" Margin="12,10,12,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="420"/>
+                <ColumnDefinition Width="6"/>
+                <ColumnDefinition Width="440" MinWidth="280"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="1" CornerRadius="6">
+                <DockPanel>
+                    <DockPanel x:Name="ListToolbar" DockPanel.Dock="Top" Margin="10,8,10,6" LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource LinkButton}" Content="Expand all" Command="{Binding ExpandAllCommand}" Margin="0,0,10,0"/>
+                            <Button Style="{StaticResource LinkButton}" Content="Collapse all" Command="{Binding CollapseAllCommand}"/>
+                        </StackPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="Events by source" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                        <CheckBox DockPanel.Dock="Right" Content="Flagged only" IsChecked="{Binding FlaggedOnly}" Margin="12,0,14,0"/>
+                        <Grid>
+                            <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxWidth="420" HorizontalAlignment="Stretch">
+                                <TextBox.InputBindings>
+                                    <KeyBinding Key="Escape" Command="{Binding ClearFiltersCommand}"/>
+                                </TextBox.InputBindings>
+                            </TextBox>
+                            <TextBlock Text="Search source, ID, message, account... (Ctrl+F)" Margin="8,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                       Foreground="{DynamicResource Fg.Muted}" FontStyle="Italic"
+                                       Visibility="{Binding SearchText, Converter={StaticResource NullToVisibility}, ConverterParameter=Invert}"/>
+                        </Grid>
+                    </DockPanel>
+
+                    <!-- Column headings for the group rows -->
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource Bg.Header}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="0,1">
+                        <Grid Margin="30,4,10,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="80"/>
+                                <ColumnDefinition Width="110"/>
+                                <ColumnDefinition Width="150"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Source" Foreground="{DynamicResource Fg.Muted}" FontWeight="SemiBold"/>
+                            <TextBlock Grid.Column="1" Text="Events" Foreground="{DynamicResource Fg.Muted}" FontWeight="SemiBold"/>
+                            <TextBlock Grid.Column="2" Text="Highest level" Foreground="{DynamicResource Fg.Muted}" FontWeight="SemiBold"/>
+                            <TextBlock Grid.Column="3" Text="Most recent" Foreground="{DynamicResource Fg.Muted}" FontWeight="SemiBold"/>
+                        </Grid>
+                    </Border>
+
+                    <Grid>
+                        <TextBlock Text="{Binding EmptyMessage}" Foreground="{DynamicResource Fg.Muted}" Margin="16" TextWrapping="Wrap"
+                                   Visibility="{Binding EmptyMessage, Converter={StaticResource NullToVisibility}}"/>
+                        <ListBox ItemsSource="{Binding Groups}" Background="Transparent" BorderThickness="0"
+                                 ItemContainerStyle="{StaticResource PlainListBoxItem}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel"
+                                 VirtualizingPanel.VirtualizationMode="Recycling">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:GroupViewModel}">
+                                    <Border BorderBrush="{DynamicResource Border.Default}" BorderThickness="0,0,0,1" Padding="4,0">
+                                        <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}">
+                                            <Expander.Header>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="80"/>
+                                                        <ColumnDefinition Width="110"/>
+                                                        <ColumnDefinition Width="150"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding Source}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding LogsText}"/>
+                                                        <ItemsControl ItemsSource="{Binding Categories}" VerticalAlignment="Center">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <Border Style="{StaticResource Badge}">
+                                                                        <TextBlock Text="{Binding}"/>
+                                                                    </Border>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                    <TextBlock Grid.Column="1" Text="{Binding CountText}" VerticalAlignment="Center"/>
+                                                    <TextBlock Grid.Column="2" Text="{Binding HighestLevelText}" Style="{StaticResource LevelText}" VerticalAlignment="Center"/>
+                                                    <TextBlock Grid.Column="3" Text="{Binding LastSeenText}" VerticalAlignment="Center"/>
+                                                </Grid>
+                                            </Expander.Header>
+
+                                            <DataGrid ItemsSource="{Binding Events}" SelectedItem="{Binding SelectedEvent, Mode=TwoWay}"
+                                                      MaxHeight="360" Margin="0,2,0,4" BorderThickness="1">
+                                                <DataGrid.Columns>
+                                                    <DataGridTextColumn Header="Time" Binding="{Binding TimeText}" Width="140" SortMemberPath="Time"/>
+                                                    <DataGridTextColumn Header="ID" Binding="{Binding EventId}" Width="60"/>
+                                                    <DataGridTemplateColumn Header="Level" Width="95" SortMemberPath="Level">
+                                                        <DataGridTemplateColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding LevelText}" Style="{StaticResource LevelText}"/>
+                                                            </DataTemplate>
+                                                        </DataGridTemplateColumn.CellTemplate>
+                                                    </DataGridTemplateColumn>
+                                                    <DataGridTemplateColumn Header="Flag" Width="170" SortMemberPath="FlagTitle">
+                                                        <DataGridTemplateColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <Border Style="{StaticResource FlagBadge}" HorizontalAlignment="Left"
+                                                                        Visibility="{Binding IsFlagged, Converter={StaticResource BoolToVisibility}}"
+                                                                        ToolTip="{Binding Explanation}">
+                                                                    <TextBlock Text="{Binding FlagTitle}" TextTrimming="CharacterEllipsis"/>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </DataGridTemplateColumn.CellTemplate>
+                                                    </DataGridTemplateColumn>
+                                                    <DataGridTextColumn Header="Message" Binding="{Binding ShortMessage}" Width="*"/>
+                                                </DataGrid.Columns>
+                                            </DataGrid>
+                                        </Expander>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+            <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="Transparent"/>
+
+            <!-- Detail pane -->
+            <Border Grid.Column="2" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="1" CornerRadius="6" Padding="12">
+                <Grid>
+                    <TextBlock Text="Select an event to see its full message and XML." Foreground="{DynamicResource Fg.Muted}" TextWrapping="Wrap"
+                               Visibility="{Binding SelectedEvent, Converter={StaticResource NullToVisibility}, ConverterParameter=Invert}"/>
+
+                    <Grid DataContext="{Binding SelectedEvent}"
+                          Visibility="{Binding Converter={StaticResource NullToVisibility}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="2*" MinHeight="80"/>
+                            <RowDefinition Height="8"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*" MinHeight="60"/>
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                            <TextBlock Text="{Binding Source}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock Foreground="{DynamicResource Fg.Muted}" TextWrapping="Wrap" Margin="0,2,0,0">
+                                <Run Text="Event ID"/> <Run Text="{Binding EventId, Mode=OneWay}"/>
+                                <Run Text=" · "/><Run Text="{Binding LevelText, Mode=OneWay}"/>
+                                <Run Text=" · "/><Run Text="{Binding Log, Mode=OneWay}"/>
+                                <Run Text=" · "/><Run Text="{Binding TimeText, Mode=OneWay}"/>
+                                <Run Text=" · "/><Run Text="{Binding Computer, Mode=OneWay}"/>
+                            </TextBlock>
+                            <TextBlock Text="{Binding Provider}" Foreground="{DynamicResource Fg.Muted}" FontSize="11" Margin="0,2,0,0"/>
+                        </StackPanel>
+
+                        <Border Grid.Row="1" Style="{StaticResource FlagPanel}" Visibility="{Binding IsFlagged, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <Border Style="{StaticResource FlagBadge}">
+                                        <TextBlock Text="{Binding Category}"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding FlagTitle}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBlock Foreground="{DynamicResource Fg.Muted}" VerticalAlignment="Center" Margin="6,0,0,0">
+                                        <Run Text="("/><Run Text="{Binding SeverityText, Mode=OneWay}"/><Run Text=")"/>
+                                    </TextBlock>
+                                </StackPanel>
+                                <TextBlock Text="{Binding Details}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,4"
+                                           Visibility="{Binding Details, Converter={StaticResource NullToVisibility}}"/>
+                                <TextBlock Text="{Binding Explanation}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <DockPanel Grid.Row="2">
+                            <Button x:Name="CopyMessageButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Copy"
+                                    Command="{Binding DataContext.CopyTextCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    CommandParameter="{Binding Message}"/>
+                            <TextBlock Text="Message" Style="{StaticResource SectionLabel}"/>
+                        </DockPanel>
+                        <TextBox Grid.Row="3" Style="{StaticResource ReadOnlyText}" Text="{Binding Message, Mode=OneWay}"/>
+
+                        <DockPanel Grid.Row="5">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Copy"
+                                    Command="{Binding DataContext.CopyTextCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    CommandParameter="{Binding PrettyXml}"/>
+                            <TextBlock Text="XML" Style="{StaticResource SectionLabel}"/>
+                        </DockPanel>
+                        <TextBox Grid.Row="6" Style="{StaticResource ReadOnlyText}" Text="{Binding PrettyXml, Mode=OneWay}"
+                                 FontFamily="{StaticResource MonoFont}" FontSize="12" TextWrapping="NoWrap"
+                                 HorizontalScrollBarVisibility="Auto"/>
+                        <GridSplitter Grid.Row="4" Height="8" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent"
+                                      ResizeDirection="Rows"/>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Status bar -->
+        <Border Grid.Row="5" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="0,1,0,0" Padding="12,4">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <TextBlock Text="{Binding ProgressText}" Foreground="{DynamicResource Fg.Muted}" Margin="12,0,16,0"/>
+                    <TextBlock Text="{Binding ElevationText}" Foreground="{DynamicResource Fg.Muted}" Margin="0,0,16,0"/>
+                    <Button Style="{StaticResource LinkButton}" Content="Edit rules" Command="{Binding OpenRulesFileCommand}" Margin="0,0,12,0"
+                            ToolTip="{Binding RulesPath}"/>
+                    <Button Style="{StaticResource LinkButton}" Content="Reload rules" Command="{Binding ReloadRulesCommand}" Margin="0,0,12,0"
+                            ToolTip="Re-read rules.json and scan again"/>
+                    <CheckBox Content="Dark mode" IsChecked="{Binding IsDarkMode}"/>
+                </StackPanel>
+                <TextBlock Text="{Binding StatusText}" Foreground="{DynamicResource Fg.Muted}" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>
