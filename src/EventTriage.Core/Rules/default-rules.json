@@ -1,7 +1,9 @@
+// EventTriage rules. Edit freely; the app falls back to its built-in copy if this file has a mistake.
+// rules: source or sources, eventIds, optional log / levels / messageContains, category,
+//        severity (Low/Medium/High/Critical), title, explanation, optional details template, fix, escalateAtCount.
+// ignore: known-harmless events to hide (same matching fields, plus a reason).
+// See the README for the full reference.
 {
-  // EventTriage known-culprit rules.
-  // Each rule: source or sources, eventIds, optional log, category, severity (Low/Medium/High/Critical),
-  // title, explanation, optional details template, optional levels filter, optional escalateAtCount. See README.
   "categoryOrder": [
     "Disk / storage",
     "BSOD / unexpected shutdown",
@@ -10,209 +12,458 @@
     "Service failures",
     "App crashes / hangs",
     "Network / DNS",
-    "Group Policy"
+    "Group Policy",
+    "Windows Update",
+    "Display / drivers",
+    "Certificates / TLS",
+    "Time sync"
   ],
   "rules": [
     {
-      "source": "disk", "eventIds": [7], "log": "System",
-      "category": "Disk / storage", "severity": "Critical",
+      "source": "disk",
+      "eventIds": [7],
+      "log": "System",
+      "category": "Disk / storage",
+      "severity": "Critical",
       "title": "Bad block on disk",
       "explanation": "The disk reported a bad block. The drive is likely failing: check SMART status, back up data now, and plan a replacement.",
-      "details": "Device {#0}"
+      "details": "Device {#0}",
+      "fix": "Back up the data now. Check SMART (CrystalDiskInfo or 'Get-PhysicalDisk | Get-StorageReliabilityCounter') and replace the drive."
     },
     {
-      "source": "disk", "eventIds": [11], "log": "System",
-      "category": "Disk / storage", "severity": "High",
+      "source": "disk",
+      "eventIds": [11],
+      "log": "System",
+      "category": "Disk / storage",
+      "severity": "High",
       "title": "Disk controller error",
       "explanation": "The driver detected a controller error. Check the SATA/NVMe cable or slot, controller drivers and firmware, and the drive's health.",
-      "details": "Device {#0}"
+      "details": "Device {#0}",
+      "fix": "Reseat or replace the data cable/M.2 slot, update storage controller drivers and firmware, then check SMART."
     },
     {
-      "source": "disk", "eventIds": [51], "log": "System",
-      "category": "Disk / storage", "severity": "High",
+      "source": "disk",
+      "eventIds": [51],
+      "log": "System",
+      "category": "Disk / storage",
+      "severity": "High",
       "title": "Paging error on disk",
       "explanation": "An error happened while paging to disk. Often a failing drive, loose cable, or a removable drive pulled while in use.",
-      "details": "Device {#0}"
+      "details": "Device {#0}",
+      "fix": "Check SMART and cables. If it's a USB drive, stop removing it without ejecting. Run chkdsk on the affected volume."
     },
     {
-      "source": "disk", "eventIds": [153], "log": "System",
-      "category": "Disk / storage", "severity": "Medium",
+      "source": "disk",
+      "eventIds": [153],
+      "log": "System",
+      "category": "Disk / storage",
+      "severity": "Medium",
       "title": "Disk I/O retried",
       "explanation": "Disk I/O had to be retried. Occasional retries can be harmless; frequent ones point to a failing drive, cable, or storage driver problem.",
-      "details": "Device {#0}"
+      "details": "Device {#0}",
+      "fix": "Check SMART and cables, and update storage drivers and SSD firmware. If retries keep growing, plan a replacement."
     },
     {
-      "sources": [ "storahci", "stornvme" ], "eventIds": [129], "log": "System",
-      "category": "Disk / storage", "severity": "Medium",
+      "sources": ["storahci", "stornvme"],
+      "eventIds": [129],
+      "log": "System",
+      "category": "Disk / storage",
+      "severity": "Medium",
       "title": "Storage device reset",
       "explanation": "The storage controller reset an unresponsive drive. Causes include drive firmware, storage drivers, power management (try disabling link power management), or a failing drive.",
-      "details": "{#0}", "escalateAtCount": 10
+      "details": "{#0}",
+      "fix": "Update SSD firmware and the storage driver (Intel RST/AMD/NVMe), set 'PCI Express Link State Power Management' to Off, then watch for repeats.",
+      "escalateAtCount": 10
     },
     {
-      "source": "Ntfs", "eventIds": [55], "log": "System",
-      "category": "Disk / storage", "severity": "Critical",
+      "source": "Ntfs",
+      "eventIds": [55],
+      "log": "System",
+      "category": "Disk / storage",
+      "severity": "Critical",
       "title": "File system corruption",
       "explanation": "NTFS found corruption on a volume. Run chkdsk /scan (or chkdsk /f at reboot) and check the drive's health.",
-      "details": "Volume {DriveName}"
+      "details": "Volume {DriveName}",
+      "fix": "Run 'chkdsk C: /scan', then 'chkdsk C: /f' at the next reboot if needed. Check SMART, since corruption often follows a failing drive."
     },
     {
-      "source": "Ntfs", "eventIds": [98], "log": "System", "levels": [ "Critical", "Error", "Warning" ],
-      "category": "Disk / storage", "severity": "High",
+      "source": "Ntfs",
+      "eventIds": [98],
+      "log": "System",
+      "levels": ["Critical", "Error", "Warning"],
+      "category": "Disk / storage",
+      "severity": "High",
       "title": "Volume needs chkdsk",
       "explanation": "A volume is flagged as needing a chkdsk repair. Schedule chkdsk and check the drive's health.",
-      "details": "Volume {DriveName}"
+      "details": "Volume {DriveName}",
+      "fix": "Schedule 'chkdsk <drive>: /f' and reboot. Check SMART afterwards."
     },
     {
-      "source": "volmgr", "eventIds": [161], "log": "System",
-      "category": "Disk / storage", "severity": "Medium",
+      "source": "volmgr",
+      "eventIds": [161],
+      "log": "System",
+      "category": "Disk / storage",
+      "severity": "Medium",
       "title": "Crash dump creation failed",
-      "explanation": "Windows could not write a crash dump. Usually the page file is too small, missing, or on another drive. Without dumps, BSODs are hard to diagnose."
+      "explanation": "Windows could not write a crash dump. Usually the page file is too small, missing, or on another drive. Without dumps, BSODs are hard to diagnose.",
+      "fix": "Set the page file to 'System managed' on C: and make sure there's free space, so the next crash leaves a dump."
     },
     {
-      "source": "Kernel-Power", "eventIds": [41], "log": "System",
-      "category": "BSOD / unexpected shutdown", "severity": "High",
+      "source": "Kernel-Power",
+      "eventIds": [41],
+      "log": "System",
+      "category": "BSOD / unexpected shutdown",
+      "severity": "High",
       "title": "Unexpected restart",
       "explanation": "The PC rebooted without shutting down cleanly. Bugcheck code 0 usually means power loss, a held power button, or a hard hang; a non-zero code means a BSOD.",
-      "details": "Bugcheck code {BugcheckCode|bugcheck}"
+      "details": "Bugcheck code {BugcheckCode|bugcheck}",
+      "fix": "If the bugcheck code is 0, check the PSU/UPS, power cables, overheating and whether someone held the power button. Otherwise treat it as a BSOD."
     },
     {
-      "sources": [ "BugCheck", "Microsoft-Windows-WER-SystemErrorReporting" ], "eventIds": [1001], "log": "System",
-      "category": "BSOD / unexpected shutdown", "severity": "Critical",
+      "sources": ["BugCheck", "Microsoft-Windows-WER-SystemErrorReporting"],
+      "eventIds": [1001],
+      "log": "System",
+      "category": "BSOD / unexpected shutdown",
+      "severity": "Critical",
       "title": "Blue screen (BSOD)",
       "explanation": "The computer recovered from a bugcheck (blue screen). Look up the stop code and analyse the dump file to find the driver or hardware at fault.",
-      "details": "Stop code {param1}, dump {param2}"
+      "details": "Stop code {param1}, dump {param2}",
+      "fix": "Look up the stop code, open the minidump in C:\\Windows\\Minidump with WinDbg (!analyze -v), update or roll back the named driver, and update BIOS."
     },
     {
-      "source": "EventLog", "eventIds": [6008], "log": "System",
-      "category": "BSOD / unexpected shutdown", "severity": "High",
+      "source": "EventLog",
+      "eventIds": [6008],
+      "log": "System",
+      "category": "BSOD / unexpected shutdown",
+      "severity": "High",
       "title": "Unexpected shutdown",
       "explanation": "The previous shutdown was unexpected (power loss, crash, or forced power-off). Check for matching Kernel-Power 41 or BugCheck events.",
-      "details": "Previous shutdown at {#0} on {#1}"
+      "details": "Previous shutdown at {#0} on {#1}",
+      "fix": "Match it to a Kernel-Power 41 or BugCheck event at the same time to tell power loss from a crash."
     },
     {
-      "source": "WHEA-Logger", "eventIds": [18], "log": "System",
-      "category": "Hardware errors", "severity": "Critical",
+      "source": "WHEA-Logger",
+      "eventIds": [18],
+      "log": "System",
+      "category": "Hardware errors",
+      "severity": "Critical",
       "title": "Fatal hardware error",
-      "explanation": "A fatal hardware error (machine check) was reported, often CPU, memory, or motherboard. Check BIOS/firmware updates, overclocking, and run hardware diagnostics."
+      "explanation": "A fatal hardware error (machine check) was reported, often CPU, memory, or motherboard. Check BIOS/firmware updates, overclocking, and run hardware diagnostics.",
+      "fix": "Update BIOS/UEFI, remove any overclock or XMP profile, run memory diagnostics (mdsched) and check CPU temperatures."
     },
     {
-      "source": "WHEA-Logger", "eventIds": [17, 19, 47], "log": "System",
-      "category": "Hardware errors", "severity": "Medium",
+      "source": "WHEA-Logger",
+      "eventIds": [17, 19, 47],
+      "log": "System",
+      "category": "Hardware errors",
+      "severity": "Medium",
       "title": "Corrected hardware error",
       "explanation": "The hardware corrected an error (PCIe, CPU, or memory). Occasional ones are tolerable; a steady stream points to failing hardware, a bad PCIe device, or firmware that needs updating.",
+      "fix": "Update BIOS and chipset drivers. If the details point at a PCIe device, reseat it or update its firmware. Run memory diagnostics if they're memory errors.",
       "escalateAtCount": 20
     },
     {
-      "source": "Microsoft-Windows-Security-Auditing", "eventIds": [4625], "log": "Security",
-      "category": "Failed logons / lockouts", "severity": "Medium",
+      "source": "Microsoft-Windows-Security-Auditing",
+      "eventIds": [4625],
+      "log": "Security",
+      "category": "Failed logons / lockouts",
+      "severity": "Medium",
       "title": "Failed logon",
       "explanation": "Someone failed to log on. A few are normal typos; many in a short time, or from unknown IPs, can mean brute forcing or a stale saved password on a device or service.",
       "details": "Account {TargetDomainName}\\{TargetUserName}, logon type {LogonType|logonType}, source IP {IpAddress}, workstation {WorkstationName}",
+      "fix": "If it's one account from one place, update the saved password there. Many accounts or public IPs: block the source and check RDP/VPN exposure.",
       "escalateAtCount": 10
     },
     {
-      "source": "Microsoft-Windows-Security-Auditing", "eventIds": [4740], "log": "Security",
-      "category": "Failed logons / lockouts", "severity": "High",
+      "source": "Microsoft-Windows-Security-Auditing",
+      "eventIds": [4740],
+      "log": "Security",
+      "category": "Failed logons / lockouts",
+      "severity": "High",
       "title": "Account locked out",
       "explanation": "A user account was locked out after too many bad passwords. Check the caller computer for stale saved credentials (mapped drives, phones, services).",
-      "details": "Account {TargetUserName}, caller computer {TargetDomainName}"
+      "details": "Account {TargetUserName}, caller computer {TargetDomainName}",
+      "fix": "Find stale credentials on the caller computer (Credential Manager, mapped drives, phone mail, scheduled tasks), fix them, then unlock the account."
     },
     {
-      "source": "Service Control Manager", "eventIds": [7000], "log": "System",
-      "category": "Service failures", "severity": "Medium",
+      "source": "Service Control Manager",
+      "eventIds": [7000],
+      "log": "System",
+      "category": "Service failures",
+      "severity": "Medium",
       "title": "Service failed to start",
       "explanation": "A service failed to start. Check the service's account/password, its executable path, and whether the software is still installed.",
-      "details": "Service {param1}: {param2|win32}"
+      "details": "Service {param1}: {param2|win32}",
+      "fix": "Check the service's log-on account and password, that its executable path exists, and repair or reinstall the software."
     },
     {
-      "source": "Service Control Manager", "eventIds": [7001], "log": "System",
-      "category": "Service failures", "severity": "Medium",
+      "source": "Service Control Manager",
+      "eventIds": [7001],
+      "log": "System",
+      "category": "Service failures",
+      "severity": "Medium",
       "title": "Service dependency failed",
       "explanation": "A service could not start because a service it depends on failed. Fix the dependency first.",
-      "details": "Service {param1} depends on {param2}"
+      "details": "Service {param1} depends on {param2}",
+      "fix": "Fix the service it depends on first; its own error is usually nearby in the log."
     },
     {
-      "source": "Service Control Manager", "eventIds": [7023], "log": "System",
-      "category": "Service failures", "severity": "Medium",
+      "source": "Service Control Manager",
+      "eventIds": [7023],
+      "log": "System",
+      "category": "Service failures",
+      "severity": "Medium",
       "title": "Service terminated with error",
       "explanation": "A service stopped with an error. Check the application's own logs and that its configuration is valid.",
-      "details": "Service {param1}: {param2|win32}"
+      "details": "Service {param1}: {param2|win32}",
+      "fix": "Check the application's own log for the cause, then repair or update the software."
     },
     {
-      "source": "Service Control Manager", "eventIds": [7031, 7034], "log": "System",
-      "category": "Service failures", "severity": "Medium",
+      "source": "Service Control Manager",
+      "eventIds": [7031, 7034],
+      "log": "System",
+      "category": "Service failures",
+      "severity": "Medium",
       "title": "Service crashed",
       "explanation": "A service terminated unexpectedly. Repeated crashes usually mean a software bug, corrupt install, or a conflicting security product.",
       "details": "Service {param1} (count {param2})",
+      "fix": "Update or reinstall the software. If it's a security agent, check for conflicts with another AV/EDR product.",
       "escalateAtCount": 10
     },
     {
-      "source": "Application Error", "eventIds": [1000], "log": "Application",
-      "category": "App crashes / hangs", "severity": "Low",
+      "source": "Application Error",
+      "eventIds": [1000],
+      "log": "Application",
+      "messageContains": [
+        "OUTLOOK.EXE",
+        "WINWORD.EXE",
+        "EXCEL.EXE",
+        "POWERPNT.EXE",
+        "ONENOTE.EXE",
+        "MSACCESS.EXE",
+        "MSPUB.EXE",
+        "lync.exe",
+        "Teams.exe",
+        "ms-teams.exe"
+      ],
+      "category": "App crashes / hangs",
+      "severity": "Medium",
+      "title": "Office app crash",
+      "explanation": "An Office or Teams app crashed. Add-ins are the most common cause, then corrupt profiles or an out-of-date Office build.",
+      "details": "{#0} crashed in {#3}, exception {#6}",
+      "fix": "Start it in safe mode (e.g. 'outlook /safe'), disable add-ins one by one, run an Office Quick Repair, and update Office. For Outlook, try a new profile.",
+      "escalateAtCount": 5
+    },
+    {
+      "source": "Application Hang",
+      "eventIds": [1002],
+      "log": "Application",
+      "messageContains": [
+        "OUTLOOK.EXE",
+        "WINWORD.EXE",
+        "EXCEL.EXE",
+        "POWERPNT.EXE",
+        "ONENOTE.EXE",
+        "MSACCESS.EXE",
+        "MSPUB.EXE",
+        "lync.exe",
+        "Teams.exe",
+        "ms-teams.exe"
+      ],
+      "category": "App crashes / hangs",
+      "severity": "Low",
+      "title": "Office app hang",
+      "explanation": "An Office or Teams app stopped responding. Large mailboxes/PSTs, add-ins and slow network shares are the usual causes.",
+      "details": "{#0} stopped responding",
+      "fix": "Disable add-ins, check PST/OST size and location (not on a network share), and run an Office Quick Repair.",
+      "escalateAtCount": 5
+    },
+    {
+      "source": "Application Error",
+      "eventIds": [1000],
+      "log": "Application",
+      "category": "App crashes / hangs",
+      "severity": "Low",
       "title": "Application crash",
       "explanation": "An application crashed. Note the faulting module: a third-party DLL points to an add-in or plugin, ntdll/KERNELBASE often to the app itself or corrupt system files.",
       "details": "{#0} crashed in {#3}, exception {#6}",
+      "fix": "Update the app. If the faulting module is a plugin or add-in DLL, disable it. Run 'sfc /scannow' if it's a Windows component.",
       "escalateAtCount": 10
     },
     {
-      "source": "Application Hang", "eventIds": [1002], "log": "Application",
-      "category": "App crashes / hangs", "severity": "Low",
+      "source": "Application Hang",
+      "eventIds": [1002],
+      "log": "Application",
+      "category": "App crashes / hangs",
+      "severity": "Low",
       "title": "Application hang",
       "explanation": "An application stopped responding and was closed. Frequent hangs can point to slow storage, network shares, add-ins, or low memory.",
       "details": "{#0} stopped responding",
+      "fix": "Check for slow network drives or mapped shares, disable add-ins, and look at free RAM and disk health.",
       "escalateAtCount": 10
     },
     {
-      "source": "DNS Client", "eventIds": [1014], "log": "System",
-      "category": "Network / DNS", "severity": "Low",
+      "source": "DNS Client",
+      "eventIds": [1014],
+      "log": "System",
+      "category": "Network / DNS",
+      "severity": "Low",
       "title": "DNS name resolution timeout",
       "explanation": "No DNS server answered in time. Check the DNS servers configured on the NIC, VPN state, and network connectivity.",
       "details": "Name {QueryName}",
+      "fix": "Check the NIC's DNS servers (ipconfig /all), VPN state, and whether those servers answer (Resolve-DnsName name -Server ip).",
       "escalateAtCount": 25
     },
     {
-      "source": "GroupPolicy", "eventIds": [1129], "log": "System",
-      "category": "Group Policy", "severity": "Medium",
+      "source": "GroupPolicy",
+      "eventIds": [1129],
+      "log": "System",
+      "category": "Group Policy",
+      "severity": "Medium",
       "title": "Group Policy: no domain controller",
-      "explanation": "Group Policy processing failed because the PC could not reach a domain controller. Check network/VPN, DNS (must point at AD DNS), and the secure channel."
+      "explanation": "Group Policy processing failed because the PC could not reach a domain controller. Check network/VPN, DNS (must point at AD DNS), and the secure channel.",
+      "fix": "Check network/VPN to the office, that DNS points at the domain controllers, and 'nltest /sc_verify:<domain>'."
     },
     {
-      "source": "GroupPolicy", "eventIds": [1085], "log": "System",
-      "category": "Group Policy", "severity": "Medium",
+      "source": "GroupPolicy",
+      "eventIds": [1085],
+      "log": "System",
+      "category": "Group Policy",
+      "severity": "Medium",
       "title": "Group Policy extension failed",
       "explanation": "A Group Policy client-side extension failed to apply settings. The details name the extension; check the matching policy and the GroupPolicy operational log.",
-      "details": "{CSEExtensionName}: {ErrorDescription}"
+      "details": "{CSEExtensionName}: {ErrorDescription}",
+      "fix": "Run 'gpresult /h report.html' and check the failing extension's policy, and the GroupPolicy Operational log."
+    },
+    {
+      "source": "Microsoft-Windows-WindowsUpdateClient",
+      "eventIds": [20],
+      "log": "System",
+      "category": "Windows Update",
+      "severity": "Medium",
+      "title": "Windows Update install failed",
+      "explanation": "Windows Update could not install an update. One failure can be a fluke; the same update failing repeatedly means the machine is falling behind on patches.",
+      "details": "{updateTitle}: {errorCode|win32}",
+      "fix": "Run the Windows Update troubleshooter, then 'DISM /Online /Cleanup-Image /RestoreHealth' and 'sfc /scannow', and retry. Search the error code with the KB number.",
+      "escalateAtCount": 5
+    },
+    {
+      "source": "Display",
+      "eventIds": [4101],
+      "log": "System",
+      "category": "Display / drivers",
+      "severity": "Medium",
+      "title": "Display driver reset",
+      "explanation": "The graphics driver stopped responding and Windows reset it (screen flickers or goes black briefly). Frequent resets point at the driver, overheating, or a failing GPU.",
+      "details": "Driver {#0}",
+      "fix": "Clean-install the latest graphics driver (or roll back a recent one), check GPU temperatures, and remove any GPU overclock.",
+      "escalateAtCount": 5
+    },
+    {
+      "source": "nvlddmkm",
+      "eventIds": [13, 14, 153],
+      "log": "System",
+      "category": "Display / drivers",
+      "severity": "Medium",
+      "title": "NVIDIA driver error",
+      "explanation": "The NVIDIA driver reported an error or a GPU reset. Often driver-related, sometimes heat, power or a failing card.",
+      "fix": "Clean-install the NVIDIA driver (DDU, then the latest Studio/Game Ready), check temperatures and the PSU, and test with a different driver version.",
+      "escalateAtCount": 5
+    },
+    {
+      "source": "Windows Error Reporting",
+      "eventIds": [1001],
+      "log": "Application",
+      "messageContains": ["LiveKernelEvent"],
+      "category": "Display / drivers",
+      "severity": "Medium",
+      "title": "Live kernel event (driver hang)",
+      "explanation": "Windows recorded a serious driver or hardware hang that it recovered from without a blue screen. Code 141 or 117 means the graphics driver; others can be USB, Wi-Fi or storage.",
+      "fix": "Note the code in the message, update the matching driver (graphics for 141/117) and BIOS, and check C:\\Windows\\LiveKernelReports for dumps."
+    },
+    {
+      "sources": ["Microsoft-Windows-CertificateServicesClient-AutoEnrollment", "AutoEnrollment"],
+      "eventIds": [6, 13],
+      "log": "Application",
+      "category": "Certificates / TLS",
+      "severity": "Medium",
+      "title": "Certificate auto-enrollment failed",
+      "explanation": "The machine or user could not get or renew a certificate from the domain CA. Wi-Fi (802.1X), VPN or other certificate-based logins can start failing when the old one expires.",
+      "fix": "Check connectivity to the CA, that the certificate template permissions include this computer/user, then run 'certutil -pulse' or 'gpupdate /force'."
+    },
+    {
+      "source": "Schannel",
+      "eventIds": [36870],
+      "log": "System",
+      "category": "Certificates / TLS",
+      "severity": "Medium",
+      "title": "TLS certificate private key error",
+      "explanation": "Windows couldn't use the private key of a certificate it needs for TLS (often the RDP or IIS certificate), so secure connections to this machine can fail.",
+      "fix": "Check the certificate in certlm.msc has a private key and that the key permissions include the service account; re-issue or recreate the certificate if needed."
+    },
+    {
+      "source": "Microsoft-Windows-Time-Service",
+      "eventIds": [36],
+      "log": "System",
+      "category": "Time sync",
+      "severity": "Medium",
+      "title": "Clock not synchronised",
+      "explanation": "Windows hasn't synced its clock for over a day. Clock drift of 5 minutes or more breaks domain logons (Kerberos) and some websites.",
+      "fix": "Run 'w32tm /query /status' and 'w32tm /resync'. On a domain, check the PC can reach a DC; at home, set a working NTP server (w32tm /config /manualpeerlist:time.windows.com /update)."
+    },
+    {
+      "source": "Microsoft-Windows-Time-Service",
+      "eventIds": [129, 134],
+      "log": "System",
+      "category": "Time sync",
+      "severity": "Low",
+      "title": "Time source unreachable",
+      "explanation": "The time service couldn't reach its time source (domain controller or NTP server). Usually network or DNS; it matters if it keeps happening.",
+      "fix": "Check network/VPN and DNS, then 'w32tm /query /source' and 'w32tm /resync'.",
+      "escalateAtCount": 10
     }
   ],
-  // Known-harmless noise: hidden from the dashboard, list and ticket summary (still counted, and shown
-  // with "Show harmless"). A known-culprit rule always wins over these.
   "ignore": [
     {
-      "source": "DistributedCOM", "eventIds": [10016], "log": "System",
+      "source": "DistributedCOM",
+      "eventIds": [10016],
+      "log": "System",
       "reason": "DCOM permission noise from built-in Windows components. Microsoft documents it as safe to ignore."
     },
     {
-      "source": "DistributedCOM", "eventIds": [10010], "log": "System",
+      "source": "DistributedCOM",
+      "eventIds": [10010],
+      "log": "System",
       "reason": "A COM server was slow to register (often a Store app or background task). Harmless unless an app is visibly failing."
     },
     {
-      "source": "ESENT", "eventIds": [455, 490], "log": "Application",
+      "source": "ESENT",
+      "eventIds": [455, 490],
+      "log": "Application",
       "reason": "Windows' internal database (often the TileDataLayer or search cache) couldn't open a log file. Usually self-healing noise."
     },
     {
-      "source": "Microsoft-Windows-Security-SPP", "eventIds": [16385], "log": "Application",
+      "source": "Microsoft-Windows-Security-SPP",
+      "eventIds": [16385],
+      "log": "Application",
       "reason": "Software Protection couldn't schedule its next licensing check. Common on healthy, activated machines."
     },
     {
-      "source": "Microsoft-Windows-WMI", "eventIds": [10], "log": "Application",
+      "source": "Microsoft-Windows-WMI",
+      "eventIds": [10],
+      "log": "Application",
       "reason": "A leftover WMI event filter from uninstalled software couldn't be reactivated. Cosmetic."
     },
     {
-      "source": "Microsoft-Windows-Perflib", "eventIds": [1008, 1023], "log": "Application",
+      "source": "Microsoft-Windows-Perflib",
+      "eventIds": [1008, 1023],
+      "log": "Application",
       "reason": "A performance counter DLL failed to load. Only matters if you rely on that counter in monitoring."
     },
     {
-      "source": "Schannel", "eventIds": [36887, 36874], "log": "System",
+      "source": "Schannel",
+      "eventIds": [36887, 36874],
+      "log": "System",
       "reason": "A remote server or client ended a TLS handshake (unsupported cipher or fatal alert). Normal background web traffic noise."
     }
   ]

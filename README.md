@@ -168,6 +168,8 @@ Comments (`//`) and trailing commas are allowed.
 | `title` | No | Short label for the badge and summary (defaults to the category). |
 | `explanation` | Recommended | Plain-English meaning and next steps, shown in the detail pane, report and tooltip. |
 | `details` | No | Template filled from the event's data (see below). |
+| `fix` | Recommended | Suggested fix or next step. Shown in the detail pane, under each issue in the ticket summary (`Fix: ...`), and in the HTML/CSV/JSON exports. |
+| `messageContains` | No | Only match events whose message or data contains one of these strings (case-insensitive). |
 | `levels` | No | Only match these levels: `Critical`, `Error`, `Warning`, `Information`, `AuditFailure`, `AuditSuccess`. Useful when a provider logs good news under the same ID (Ntfs 98 at Information means "volume is healthy", so the built-in rule only flags Critical/Error/Warning). |
 | `escalateAtCount` | No | When this many matching events are found, the issue counts as Critical (red), e.g. 10 failed logons. |
 
@@ -231,6 +233,13 @@ given strings, case-insensitive, for example `["OUTLOOK.EXE", "WINWORD.EXE"]`.
 | App crashes / hangs | Application Error 1000, Application Hang 1002 |
 | Network / DNS | DNS Client 1014 |
 | Group Policy | GroupPolicy 1129, 1085 |
+| Windows Update | WindowsUpdateClient 20 (install failed) |
+| Display / drivers | Display 4101 (driver reset); nvlddmkm 13, 14, 153; WER 1001 "LiveKernelEvent" |
+| Certificates / TLS | CertificateServicesClient-AutoEnrollment 6, 13; Schannel 36870 |
+| Time sync | Time-Service 36 (not synced for a day), 129, 134 (time source unreachable) |
+
+Office and Teams crashes and hangs (Application Error 1000 / Application Hang 1002 for OUTLOOK.EXE, WINWORD.EXE,
+EXCEL.EXE and friends) get their own "Office app crash/hang" issue with Office-specific fixes.
 
 ## Project structure
 

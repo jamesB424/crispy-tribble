@@ -9,7 +9,7 @@ public static class CsvExporter
 {
     public static readonly string[] Header =
     [
-        "Computer", "Log", "Source", "EventId", "Level", "TimeCreated", "Category", "RuleSeverity", "Issue", "Details", "Explanation", "Ignored", "Message",
+        "Computer", "Log", "Source", "EventId", "Level", "TimeCreated", "Category", "RuleSeverity", "Issue", "Details", "Explanation", "Fix", "Ignored", "Message",
     ];
 
     public static string Build(TriageResult result)
@@ -32,6 +32,7 @@ public static class CsvExporter
                 e.Flag?.Title ?? "",
                 e.Flag?.Details ?? "",
                 e.Flag?.Explanation ?? "",
+                e.Flag?.Rule.Fix ?? "",
                 e.Ignored?.Reason ?? "",
                 e.Message,
             ]);

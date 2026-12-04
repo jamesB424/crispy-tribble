@@ -31,6 +31,7 @@ public sealed class EventViewModel(TriageEvent model)
     public string? FlagTitle => Model.Flag?.Title;
     public string? Category => Model.Flag?.Category;
     public string? Explanation => Model.Flag?.Explanation;
+    public string? Fix => Model.Flag?.Rule.Fix;
     public string? Details => Model.Flag?.Details;
     public string? SeverityText => Model.Flag?.Severity.ToString();
     public StatusColor FlagStatus => TriageAnalyzer.StatusFor(Model.Flag?.Severity);

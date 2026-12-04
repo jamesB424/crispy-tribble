@@ -48,13 +48,13 @@ public static class HtmlReportBuilder
         if (flaggedCats.Count > 0)
         {
             sb.AppendLine("<h2>Flagged issues</h2>");
-            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Category</th><th>Issue</th><th>Count</th><th>Last seen</th><th>What it means</th><th>Details</th></tr></thead><tbody>");
+            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Category</th><th>Issue</th><th>Count</th><th>Last seen</th><th>What it means</th><th>Suggested fix</th><th>Details</th></tr></thead><tbody>");
             foreach (var c in flaggedCats)
             foreach (var i in c.Issues)
             {
                 var details = string.Join("<br>", i.TopDetails.Take(5).Select(d => H(d.Detail) + (d.Count > 1 ? $" ({d.Count}x)" : "")));
                 sb.AppendLine($"<tr><td><span class=\"badge {Css(TriageAnalyzer.StatusFor(i.EffectiveSeverity))}\">{H(c.Category)}</span></td>" +
-                              $"<td>{H(i.Title)}</td><td>{i.Count}</td><td>{H(Format.Timestamp(i.LastSeen))}</td><td>{H(i.Rule.Explanation)}</td><td>{details}</td></tr>");
+                              $"<td>{H(i.Title)}</td><td>{i.Count}</td><td>{H(Format.Timestamp(i.LastSeen))}</td><td>{H(i.Rule.Explanation)}</td><td>{H(i.Rule.Fix)}</td><td>{details}</td></tr>");
             }
             sb.AppendLine("</tbody></table>");
         }
