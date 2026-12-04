@@ -8,11 +8,12 @@ and paste a clean summary into the ticket.
 
 Built with C# / WPF on .NET 8, MVVM (CommunityToolkit.Mvvm), and `System.Diagnostics.Eventing.Reader`.
 
-![Main window](docs/screenshots/main-light.png)
-<!-- Screenshot placeholder: docs/screenshots/main-light.png (main window after a scan, light mode) -->
+![Main window after a scan](docs/screenshots/main-light.png)
 
 ![Dark mode](docs/screenshots/main-dark.png)
-<!-- Screenshot placeholder: docs/screenshots/main-dark.png (same view in dark mode) -->
+
+<sub>Screenshots are taken by the Windows smoke test on a GitHub Actions runner (run the `build` workflow manually
+with "update screenshots" ticked to refresh them).</sub>
 
 ## Features
 
@@ -83,6 +84,19 @@ Output: `src/EventTriage.App/bin/Release/publish/win-x64/`
 
 Copy both files to a USB stick or your RMM tool's file share. In Visual Studio, right-click the App project >
 Publish > `win-x64-singlefile`. The profile lives in `src/EventTriage.App/Properties/PublishProfiles/`.
+
+#### Smaller exe (needs .NET 8 installed)
+
+If the PCs you support already have the .NET 8 Desktop Runtime (`winget install Microsoft.DotNet.DesktopRuntime.8`),
+the `win-x64-small` profile builds a single-file exe of a few MB instead:
+
+```powershell
+dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-small   # bin/Release/publish/win-x64-small/
+dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-small
+```
+
+On a PC without the runtime, Windows shows a prompt with a download link instead of starting. CI uploads both
+small exes as the `EventTriage-small-win-x64` artifact, and the run summary lists the exact sizes.
 
 ### Command line
 

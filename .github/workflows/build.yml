@@ -5,6 +5,14 @@ on:
     branches: [ main ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      update_screenshots:
+        description: Commit the smoke-test screenshots to docs/screenshots on this branch
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # only used by "Commit README screenshots" (manual runs)
 
 jobs:
   windows:
@@ -59,6 +67,23 @@ jobs:
       - name: Publish single-file exe
         run: dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-singlefile
 
+      - name: Publish small (runtime-dependent) exes and report sizes
+        shell: pwsh
+        run: |
+          dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-small
+          dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-small
+          New-Item -ItemType Directory -Force small | Out-Null
+          Copy-Item src/EventTriage.App/bin/Release/publish/win-x64-small/* small/ -Force
+          Copy-Item src/EventTriage.Cli/bin/Release/publish/win-x64-small/EventTriageCli.exe small/ -Force
+          $sizes = @(
+            "src/EventTriage.App/bin/Release/publish/win-x64/EventTriage.exe",
+            "src/EventTriage.App/bin/Release/publish/win-x64-small/EventTriage.exe",
+            "src/EventTriage.Cli/bin/Release/publish/win-x64-small/EventTriageCli.exe"
+          ) | ForEach-Object { "$_ = {0:N1} MB" -f ((Get-Item $_).Length / 1MB) }
+          Write-Output "::notice title=Exe sizes::$($sizes -join '%0A')"
+          $t = (& small/EventTriageCli.exe --quiet --exit-zero --no-health | Out-String)
+          if ($t -notmatch 'EventTriage summary') { throw "Small CLI exe did not run" }
+
       - name: Publish and run the command-line exe
         shell: pwsh
         run: |
@@ -99,6 +124,28 @@ jobs:
         with:
           name: EventTriage-win-x64
           path: src/EventTriage.App/bin/Release/publish/win-x64/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EventTriage-small-win-x64
+          path: small/
+
+      - name: Commit README screenshots
+        if: github.event_name == 'workflow_dispatch' && inputs.update_screenshots
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force docs/screenshots | Out-Null
+          Copy-Item smoke-artifacts/02-scan-light.png docs/screenshots/main-light.png -Force
+          Copy-Item smoke-artifacts/04-scan-dark.png docs/screenshots/main-dark.png -Force
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "Update README screenshots from the Windows smoke test"
+            git push origin HEAD:${{ github.ref_name }}
+          }
+          exit 0
 
       - uses: actions/upload-artifact@v4
         if: always()
