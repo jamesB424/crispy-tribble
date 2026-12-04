@@ -9,5 +9,7 @@
     <Version>1.0.0</Version>
     <Company>EventTriage</Company>
     <Product>EventTriage</Product>
+    <!-- Keep symbols inside the assemblies so the single-file publish is just the exe + rules.json. -->
+    <DebugType Condition="'$(Configuration)' == 'Release'">embedded</DebugType>
   </PropertyGroup>
 </Project>

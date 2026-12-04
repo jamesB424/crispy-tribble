@@ -1,0 +1,214 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using EventTriage.App;
+using EventTriage.App.Services;
+using EventTriage.App.ViewModels;
+using EventTriage.Collection;
+using EventTriage.Core.Models;
+using Xunit.Abstractions;
+
+namespace EventTriage.SmokeTests;
+
+/// <summary>
+/// Opens the real MainWindow, runs a real scan, exercises filters/exports/dark mode,
+/// fails on any WPF binding error, and saves screenshots as CI artifacts.
+/// </summary>
+public class UiSmokeTests(ITestOutputHelper output)
+{
+    [SmokeFact]
+    public void Main_window_scans_filters_exports_and_themes()
+    {
+        SyntheticEvents.EnsureWritten();
+
+        var bindingErrors = new BindingErrorListener();
+        Exception? failure = null;
+        var log = new List<string>();
+
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                PresentationTraceSources.Refresh();
+                PresentationTraceSources.DataBindingSource.Listeners.Add(bindingErrors);
+                PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Warning;
+
+                var app = new App.App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                app.InitializeComponent();
+                app.DispatcherUnhandledException += (_, e) => { failure ??= e.Exception; e.Handled = true; app.Dispatcher.InvokeShutdown(); };
+
+                var ui = new FakeUi();
+                var settings = new UserSettings { DarkMode = false };
+                ThemeManager.Apply(false);
+                var vm = new MainViewModel(new EventLogCollector(), ui, Path.Combine(Artifacts.Dir, "rules.json"),
+                    new StartupOptions(null, TimeWindow.OneDay, AutoScan: false), settings, ElevationService.IsElevated());
+                var window = new MainWindow { DataContext = vm, Width = 1440, Height = 900, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+                window.Show();
+
+                app.Dispatcher.InvokeAsync(async () =>
+                {
+                    try
+                    {
+                        await RunScenario(vm, window, ui, log);
+                    }
+                    catch (Exception ex)
+                    {
+                        failure ??= ex;
+                    }
+                    finally
+                    {
+                        window.Close();
+                        app.Dispatcher.InvokeShutdown();
+                    }
+                });
+
+                Dispatcher.Run();
+            }
+            catch (Exception ex)
+            {
+                failure ??= ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(5)), "UI scenario timed out");
+
+        foreach (var line in log) output.WriteLine(line);
+        foreach (var e in bindingErrors.Messages) output.WriteLine("BINDING: " + e);
+        File.WriteAllLines(Artifacts.PathFor("binding-errors.txt"), bindingErrors.Messages);
+
+        if (failure is not null) throw new Exception("UI scenario failed", failure);
+        Assert.DoesNotContain(bindingErrors.Messages, m => m.Contains("System.Windows.Data Error"));
+    }
+
+    private static async Task RunScenario(MainViewModel vm, MainWindow window, FakeUi ui, List<string> log)
+    {
+        await Idle();
+        Screenshot(window, "01-startup.png");
+
+        await vm.ScanCommand.ExecuteAsync(null);
+        await Idle();
+        log.Add($"Scan: {vm.ProgressText} | {vm.StatusText} | error={vm.ErrorMessage} | logs={vm.LogWarning}");
+        log.Add(vm.TopIssuesLine);
+        if (vm.ErrorMessage is not null) throw new Exception("Scan reported an error: " + vm.ErrorMessage);
+        if (vm.Result is null) throw new Exception("No result after scan");
+        if (vm.Groups.Count == 0) throw new Exception("No groups shown after scan");
+
+        // Expand a flagged group and select an event so the detail pane is populated.
+        var group = vm.Groups.FirstOrDefault(g => g.Source == "Application Error") ?? vm.Groups.First();
+        group.IsExpanded = true;
+        await Idle();
+        group.SelectedEvent = group.Events.First();
+        await Idle();
+        if (vm.SelectedEvent is null) throw new Exception("Selecting a row did not update the detail pane");
+        Screenshot(window, "02-scan-light.png");
+
+        // Search filter (debounced).
+        vm.SearchText = "EventTriageSmoke";
+        await Task.Delay(600);
+        await Idle();
+        log.Add($"Search: {vm.StatusText}");
+        if (!vm.Groups.SelectMany(g => g.Events).Any()) throw new Exception("Search for the synthetic event found nothing");
+        Screenshot(window, "03-search.png");
+        vm.ClearFiltersCommand.Execute(null);
+
+        // Category tile filter.
+        var tile = vm.Tiles.First(t => t.Category == "App crashes / hangs");
+        vm.ToggleCategoryCommand.Execute(tile);
+        await Idle();
+        if (vm.Groups.SelectMany(g => g.Events).Any(e => e.Category != tile.Category)) throw new Exception("Category filter let other events through");
+        vm.ClearFiltersCommand.Execute(null);
+
+        // Exports.
+        vm.CopySummaryCommand.Execute(null);
+        File.WriteAllText(Artifacts.PathFor("ticket-summary.txt"), ui.Clipboard ?? "(nothing copied)");
+        if (ui.Clipboard?.Contains("EventTriage summary") != true) throw new Exception("Ticket summary was not copied");
+
+        ui.SavePaths.Enqueue(Artifacts.PathFor("report.csv"));
+        vm.ExportCsvCommand.Execute(null);
+        ui.SavePaths.Enqueue(Artifacts.PathFor("report.html"));
+        vm.ExportHtmlCommand.Execute(null);
+        if (!File.Exists(Artifacts.PathFor("report.csv")) || !File.Exists(Artifacts.PathFor("report.html")))
+            throw new Exception("Exports were not written: " + string.Join("; ", ui.Errors));
+
+        // Dark mode.
+        group = vm.Groups.FirstOrDefault(g => g.Source == "Application Error") ?? vm.Groups.First();
+        group.IsExpanded = true;
+        group.SelectedEvent = group.Events.First();
+        vm.IsDarkMode = true;
+        await Idle();
+        Screenshot(window, "04-scan-dark.png");
+        vm.IsDarkMode = false;
+        await Idle();
+
+        // Window switch and rescan.
+        vm.SelectedWindow = TimeWindow.OneHour;
+        await vm.ScanCommand.ExecuteAsync(null);
+        await Idle();
+        log.Add($"1h rescan: {vm.StatusText}");
+
+        // Bad remote name shows the error banner instead of crashing.
+        vm.ComputerName = "eventtriage-no-such-host";
+        await vm.ScanCommand.ExecuteAsync(null);
+        await Idle();
+        log.Add($"Remote error banner: {vm.ErrorMessage}");
+        if (vm.ErrorMessage is null) throw new Exception("Unreachable remote computer did not show an error");
+        Screenshot(window, "05-remote-error.png");
+        vm.ComputerName = "";
+    }
+
+    private static async Task Idle()
+    {
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        await Task.Delay(150);
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+    }
+
+    /// <summary>Renders the client area (with the window background) to a PNG.</summary>
+    private static void Screenshot(Window window, string name)
+    {
+        window.UpdateLayout();
+        if (window.Content is not FrameworkElement content) return;
+        var w = (int)Math.Ceiling(content.ActualWidth);
+        var h = (int)Math.Ceiling(content.ActualHeight);
+        const double scale = 1.5;
+
+        var visual = new DrawingVisual();
+        using (var ctx = visual.RenderOpen())
+        {
+            ctx.DrawRectangle(window.Background, null, new Rect(0, 0, w, h));
+            ctx.DrawRectangle(new VisualBrush(content), null, new Rect(0, 0, w, h));
+        }
+
+        var bitmap = new RenderTargetBitmap((int)(w * scale), (int)(h * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = File.Create(Artifacts.PathFor(name));
+        encoder.Save(stream);
+    }
+
+    private sealed class BindingErrorListener : TraceListener
+    {
+        private readonly object _gate = new();
+        private string _pending = "";
+        public List<string> Messages { get; } = [];
+
+        public override void Write(string? message)
+        {
+            lock (_gate) _pending += message;
+        }
+
+        public override void WriteLine(string? message)
+        {
+            lock (_gate)
+            {
+                Messages.Add(_pending + message);
+                _pending = "";
+            }
+        }
+    }
+}

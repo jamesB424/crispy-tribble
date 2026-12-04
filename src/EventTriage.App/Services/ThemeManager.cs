@@ -8,8 +8,9 @@ namespace EventTriage.App.Services;
 /// <summary>Swaps the palette dictionary and darkens the native title bar.</summary>
 public static class ThemeManager
 {
-    private static readonly Uri LightUri = new("Themes/Light.xaml", UriKind.Relative);
-    private static readonly Uri DarkUri = new("Themes/Dark.xaml", UriKind.Relative);
+    // Absolute pack URIs so this also works when the app assembly is hosted by something else (e.g. UI smoke tests).
+    private static readonly Uri LightUri = new("pack://application:,,,/EventTriage;component/Themes/Light.xaml", UriKind.Absolute);
+    private static readonly Uri DarkUri = new("pack://application:,,,/EventTriage;component/Themes/Dark.xaml", UriKind.Absolute);
 
     public static bool IsDark { get; private set; }
 
