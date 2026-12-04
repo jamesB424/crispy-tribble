@@ -35,6 +35,7 @@ public static class FindingsBuilder
             findings.Add(DescribeRestart(restart, crashes, gpuEvents, liveDumps, gpu, hardware));
 
         if (HardwareTrouble(hardware) is { } hw) findings.Add(hw);
+        if (NetworkDrops(events) is { } net) findings.Add(net);
 
         if (GpuTrouble(gpuEvents, liveDumps, gpu) is { } trouble) findings.Add(trouble);
         if (DriverChange(crashes, gpuEvents, liveDumps) is { } change) findings.Add(change);
@@ -174,6 +175,25 @@ public static class FindingsBuilder
             ? $"{kinds[0].Key}: {kinds[0].Count()} in this window"
             : $"Hardware errors: {hardware.Count} in this window ({string.Join(", ", kinds.Take(3).Select(k => k.Key.ToLowerInvariant()))})";
         return new Finding(severity, title, EventSummary(hardware) + ".", HardwareFix(hardware), hardware.Max(e => e.TimeCreated));
+    }
+
+    /// <summary>Titles of the rules that mean "this PC lost the network".</summary>
+    public static readonly HashSet<string> NetworkDropTitles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Wi-Fi disconnected", "Network cable link down", "No address from DHCP", "IP address conflict",
+    };
+
+    /// <summary>Repeated drops (Wi-Fi, cable link, DHCP) rolled into one finding, so "the internet keeps going" has an answer.</summary>
+    private static Finding? NetworkDrops(IReadOnlyList<TriageEvent> events, int threshold = 5)
+    {
+        var drops = events.Where(e => e.Flag is { } f && NetworkDropTitles.Contains(f.Rule.DisplayTitle)).ToList();
+        if (drops.Count < threshold) return null;
+        var kinds = drops.GroupBy(e => e.Flag!.Rule.DisplayTitle).OrderByDescending(g => g.Count()).ToList();
+        var top = kinds[0];
+        var title = $"Network dropped {drops.Count} times ({string.Join(", ", kinds.Select(k => $"{k.Key.ToLowerInvariant()} x{k.Count()}"))})";
+        var days = Math.Max(1, (drops.Max(e => e.TimeCreated) - drops.Min(e => e.TimeCreated)).TotalDays);
+        var detail = EventSummary(drops) + $". About {drops.Count / days:0.#} a day over this window.";
+        return new Finding(drops.Count >= 20 ? StatusColor.Red : StatusColor.Amber, title, detail, top.First().Flag!.Rule.Fix, drops.Max(e => e.TimeCreated));
     }
 
     /// <summary>The fix of the most severe hardware rule involved.</summary>

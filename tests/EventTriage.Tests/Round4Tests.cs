@@ -194,4 +194,44 @@ public class Round4Tests
         Assert.Equal(".NET exception", g.TopModule!.Kind);
         Assert.Contains(".NET", AppCrashAnalyzer.Fix(g));
     }
+
+    // ---- network ----
+
+    private static TriageEvent WifiDrop(DateTime at, string reason) =>
+        TestData.Event("Microsoft-Windows-WLAN-AutoConfig", 8003, log: "Microsoft-Windows-WLAN-AutoConfig/Operational", level: EventLevelKind.Information, time: at,
+            xml: TestData.Xml("Microsoft-Windows-WLAN-AutoConfig", 8003, [("InterfaceGuid", "{x}"), ("InterfaceDescription", "Intel(R) Wi-Fi 6E AX211"), ("ConnectionMode", "Automatic"),
+                ("ProfileName", "Home"), ("SSID", "Home"), ("BSSType", "Infrastructure"), ("Reason", reason), ("ConnectionId", "0x5"), ("ReasonCode", "0x1")]));
+
+    [Fact]
+    public void Wifi_drops_are_flagged_but_user_and_sleep_disconnects_are_not()
+    {
+        var drop = Engine.Match(WifiDrop(Now, "The network connection was lost."))!;
+        Assert.Equal("Wi-Fi disconnected", drop.Rule.Title);
+        Assert.Equal("Home: The network connection was lost.", drop.Details);
+        Assert.Null(Engine.Match(WifiDrop(Now, "The network is disconnected by the user.")));
+        Assert.Null(Engine.Match(WifiDrop(Now, "The network is disconnected because the system is going to sleep.")));
+    }
+
+    [Fact]
+    public void Repeated_drops_become_one_network_finding()
+    {
+        var events = Enumerable.Range(1, 6).Select(i => WifiDrop(Now.AddHours(-i * 3), "The network connection was lost."))
+            .Append(TestData.Event("e1iexpress", 27, level: EventLevelKind.Warning, time: Now.AddHours(-2))).ToArray();
+        var result = Analyze(null, null, events);
+        var f = Assert.Single(result.Findings, x => x.Title.StartsWith("Network dropped"));
+        Assert.Equal("Network dropped 7 times (wi-fi disconnected x6, network cable link down x1)", f.Title);
+        Assert.Equal(StatusColor.Amber, f.Severity);
+        Assert.Contains("Wi-Fi driver", f.Fix);
+    }
+
+    [Fact]
+    public void Domain_and_dhcp_rules_match()
+    {
+        Assert.Equal(RuleSeverity.High, Engine.Match(TestData.Event("NETLOGON", 3210, time: Now))!.Rule.Severity);
+        Assert.Equal("Couldn't reach a domain controller", Engine.Match(TestData.Event("NETLOGON", 5719, time: Now))!.Rule.Title);
+        Assert.Equal("No address from DHCP", Engine.Match(TestData.Event("Microsoft-Windows-Dhcp-Client", 1001, level: EventLevelKind.Warning, time: Now))!.Rule.Title);
+        Assert.Equal("IP address conflict", Engine.Match(TestData.Event("Tcpip", 4199, time: Now))!.Rule.Title);
+        Assert.Equal("Kerberos ticket rejected (wrong server)", Engine.Match(TestData.Event("Microsoft-Windows-Security-Kerberos", 4, time: Now))!.Rule.Title);
+        Assert.Equal("Clock was off by more than 5 seconds", Engine.Match(TestData.Event("Microsoft-Windows-Time-Service", 50, level: EventLevelKind.Warning, time: Now))!.Rule.Title);
+    }
 }
