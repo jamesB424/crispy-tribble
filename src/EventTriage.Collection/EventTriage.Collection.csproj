@@ -1,9 +1,13 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
-
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Windows-only: reads event logs with System.Diagnostics.Eventing.Reader, checks elevation, reads machine info. -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>EventTriage.Collection</RootNamespace>
   </PropertyGroup>
-
+  <ItemGroup>
+    <PackageReference Include="System.Diagnostics.EventLog" Version="8.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\EventTriage.Core\EventTriage.Core.csproj" />
+  </ItemGroup>
 </Project>
