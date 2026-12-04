@@ -28,16 +28,22 @@ public static class ReliabilityParser
         var kind = ChangeKind(source, eventId);
         if (kind is null) return null;
         var text = Shorten(message);
-        var name = string.IsNullOrWhiteSpace(product) ? Extract(text) : product!.Trim();
-        return new ReliabilityChange(time, name ?? source!, source!, kind + (text is null ? "" : $": {text}"));
+        if (string.IsNullOrWhiteSpace(product) || (text is not null && text.Contains(product.Trim(), StringComparison.OrdinalIgnoreCase) && Extract(text) is not null))
+        {
+            // Windows Update: the product name is the message's subject, so don't repeat it.
+            var extracted = Extract(text);
+            if (extracted is not null) return new ReliabilityChange(time, extracted, source!, kind);
+        }
+        var name = string.IsNullOrWhiteSpace(product) ? source! : product!.Trim();
+        return new ReliabilityChange(time, name, source!, kind + (text is null ? "" : $": {text}"));
     }
 
-    /// <summary>First line, at most 160 characters.</summary>
+    /// <summary>First line, at most 200 characters.</summary>
     public static string? Shorten(string? message)
     {
         if (string.IsNullOrWhiteSpace(message)) return null;
         var line = message.Trim().Split('\n')[0].Trim();
-        return line.Length <= 160 ? line : line[..157] + "...";
+        return line.Length <= 200 ? line : line[..197] + "...";
     }
 
     /// <summary>"Installation Successful: Windows successfully installed the following update: KB5030211 ..." -> the update name.</summary>
@@ -45,6 +51,6 @@ public static class ReliabilityParser
     {
         if (text is null) return null;
         var i = text.IndexOf("update: ", StringComparison.OrdinalIgnoreCase);
-        return i >= 0 ? text[(i + 8)..].Trim() : null;
+        return i >= 0 ? text[(i + 8)..].Trim().TrimEnd('.') : null;
     }
 }

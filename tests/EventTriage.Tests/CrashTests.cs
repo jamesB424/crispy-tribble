@@ -141,15 +141,21 @@ public class CrashTests
             "Installation Successful: Windows successfully installed the following update: 2026-11 Cumulative Update (KB5049999)\r\nmore");
         Assert.NotNull(wu);
         Assert.Equal("2026-11 Cumulative Update (KB5049999)", wu!.Product);
-        Assert.StartsWith("Update installed: Installation Successful", wu.Message);
-        Assert.DoesNotContain("more", wu.Message);
+        Assert.Equal("Update installed", wu.Message);
+
+        // Real Windows Server 2025 record: ProductName is set and repeated in the message.
+        var defender = ReliabilityParser.ToChange(TestData.Now, "Microsoft-Windows-WindowsUpdateClient", 19,
+            "Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.463.593.0)",
+            "Installation Successful: Windows successfully installed the following update: Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.463.593.0)");
+        Assert.Equal("Update installed", defender!.Message);
+        Assert.Equal("Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.463.593.0)", defender.Product);
 
         var msi = ReliabilityParser.ToChange(TestData.Now, "MsiInstaller", 11707, "Contoso VPN Client", "Product: Contoso VPN Client -- Installation completed successfully.");
         Assert.Equal("Contoso VPN Client", msi!.Product);
         Assert.StartsWith("Installed", msi.Message);
 
         Assert.Null(ReliabilityParser.ToChange(TestData.Now, "Application Error", 1000, "app.exe", "crash"));
-        Assert.Equal(160, ReliabilityParser.Shorten(new string('x', 400))!.Length);
+        Assert.Equal(200, ReliabilityParser.Shorten(new string('x', 400))!.Length);
         Assert.Contains("SourceName = 'MsiInstaller'", ReliabilityParser.SourceFilter);
     }
 
