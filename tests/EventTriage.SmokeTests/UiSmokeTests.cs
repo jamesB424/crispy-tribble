@@ -153,25 +153,6 @@ public class UiSmokeTests(ITestOutputHelper output)
         if (!File.Exists(Artifacts.PathFor("report.csv")) || !File.Exists(Artifacts.PathFor("report.html")))
             throw new Exception("Exports were not written: " + string.Join("; ", ui.Errors));
 
-        // Several PCs: this computer plus one that doesn't exist, in one table.
-        vm.OpenFleetCommand.Execute(null);
-        var fleet = ui.Fleets.Single();
-        var fleetWindow = new FleetWindow { DataContext = fleet, Width = 1200, Height = 640, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
-        fleetWindow.Show();
-        fleet.ComputersText = Environment.MachineName + Environment.NewLine + "eventtriage-no-such-host";
-        fleet.SkipHealth = true;
-        await fleet.ScanCommand.ExecuteAsync(null);
-        await Idle();
-        log.Add($"Fleet: {fleet.StatusText}");
-        foreach (var r in fleet.Rows) log.Add($"  {r.StatusWord} {r.Computer}: {r.Headline}");
-        if (fleet.Rows.Count != 2 || fleet.Rows.Count(r => r.Failed) != 1)
-            throw new Exception("Multi-PC scan should show one scanned and one failed computer: " + fleet.StatusText);
-        Screenshot(fleetWindow, "06-fleet.png");
-        ui.SavePaths.Enqueue(Artifacts.PathFor("fleet.html"));
-        fleet.SaveHtmlCommand.Execute(null);
-        if (!File.Exists(Artifacts.PathFor("fleet.html"))) throw new Exception("Fleet HTML was not written: " + string.Join("; ", ui.Errors));
-        fleetWindow.Close();
-
         // Dark mode.
         group = vm.Groups.FirstOrDefault(g => g.Source == "Application Error") ?? vm.Groups.First();
         group.IsExpanded = true;
@@ -196,6 +177,27 @@ public class UiSmokeTests(ITestOutputHelper output)
         if (vm.ErrorMessage is null) throw new Exception("Unreachable remote computer did not show an error");
         Screenshot(window, "05-remote-error.png");
         vm.ComputerName = "";
+
+        // Several PCs: this computer plus one that doesn't exist, in one table. Runs last: placed before the
+        // dark-mode step, WPF logged DataGrid RelativeSource errors (row header / details presenter) from the
+        // main window's event grids being rebuilt while the second window was open.
+        vm.OpenFleetCommand.Execute(null);
+        var fleet = ui.Fleets.Single();
+        var fleetWindow = new FleetWindow { DataContext = fleet, Width = 1200, Height = 640, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+        fleetWindow.Show();
+        fleet.ComputersText = Environment.MachineName + Environment.NewLine + "eventtriage-no-such-host";
+        fleet.SkipHealth = true;
+        await fleet.ScanCommand.ExecuteAsync(null);
+        await Idle();
+        log.Add($"Fleet: {fleet.StatusText}");
+        foreach (var r in fleet.Rows) log.Add($"  {r.StatusWord} {r.Computer}: {r.Headline}");
+        if (fleet.Rows.Count != 2 || fleet.Rows.Count(r => r.Failed) != 1)
+            throw new Exception("Multi-PC scan should show one scanned and one failed computer: " + fleet.StatusText);
+        Screenshot(fleetWindow, "06-fleet.png");
+        ui.SavePaths.Enqueue(Artifacts.PathFor("fleet.html"));
+        fleet.SaveHtmlCommand.Execute(null);
+        if (!File.Exists(Artifacts.PathFor("fleet.html"))) throw new Exception("Fleet HTML was not written: " + string.Join("; ", ui.Errors));
+        fleetWindow.Close();
     }
 
     private static async Task Idle()
