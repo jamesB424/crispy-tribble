@@ -12,6 +12,8 @@ Built with C# / WPF on .NET 8, MVVM (CommunityToolkit.Mvvm), and `System.Diagnos
 
 ![Dark mode](docs/screenshots/main-dark.png)
 
+![Several PCs in one table](docs/screenshots/fleet.png)
+
 <sub>Screenshots are taken by the Windows smoke test on a GitHub Actions runner (run the `build` workflow manually
 with "update screenshots" ticked to refresh them).</sub>
 
@@ -22,6 +24,11 @@ with "update screenshots" ticked to refresh them).</sub>
   - System and Application: level 1 (Critical) and 2 (Error), **plus** any event ID a rule targets at any level
     (WHEA 19, DNS Client 1014, disk 153 and similar are logged as Warnings, but you still want to see them).
   - Security: only the event IDs the rules ask for (4625, 4740 by default), since those are Audit Failure / Info.
+  - Any other log a rule names (Wi-Fi drops from `WLAN-AutoConfig/Operational`, slow boots from
+    `Diagnostics-Performance/Operational`): only the event IDs the rules ask for. A log that doesn't exist on that
+    PC (no Wi-Fi log on a server) is skipped quietly.
+  - Timeline markers (boots, shutdowns, restarts and who asked for them, sleep, installed updates, driver and service
+    installs) are asked for by provider and ID. They feed the timeline only and never count as issues.
 - **Groups by source**: count, most recent occurrence, highest level, and category badges. Expand a group to see
   each event (time, ID, level, flag, short message). Click an event for the full message and indented XML.
 - **Flags known culprits** from `rules.json` with a category badge, severity, plain-English explanation and
@@ -37,6 +44,32 @@ with "update screenshots" ticked to refresh them).</sub>
   "Power loss or hard reset at 18:20 (no blue screen)" or "Blue screen DPC_WATCHDOG_VIOLATION at 18:20" instead of
   two events to line up by hand. Graphics trouble in the hour before a restart turns it into "Hard reset right after
   the graphics driver hung", and a graphics driver install shortly before the problems started is called out.
+  Hardware errors in the hour before a restart turn it into "Hard reset after hardware errors" with the hardware fix
+  first. Other findings: hardware errors in the window (WHEA by component, memory test failures, disk failure
+  predictions), programs that crash or hang 3+ times, repeated network drops, and slow startups with the apps,
+  drivers, services and Group Policy that slowed them.
+- **Hardware errors**: WHEA events are split into corrected PCIe, CPU and memory errors and fatal errors, with the
+  component, error type and, for PCIe, the device's vendor and ID (`Realtek device 10EC:C822`) pulled from the
+  message. Also flags Windows Memory Diagnostic failures, disks predicting their own failure (disk 52), Intel RST
+  controller timeouts, and the CPU being slowed by firmware (heat or a weak charger).
+- **App crash detail**: Application Error, Application Hang and .NET Runtime crashes grouped by program and faulting
+  module. Each module is labelled (the app itself, a Windows component, the NVIDIA/AMD/Intel graphics driver, a C++
+  or .NET runtime, an overlay such as RivaTuner or Discord, a security product's hook, or a third-party DLL loaded
+  into the app) and exception codes are named (`0xC0000005 (access violation)`), so the fix points the right way.
+- **Network checks**: DHCP failures, IP address conflicts, broken domain trust (Netlogon 3210), unreachable domain
+  controllers, Kerberos "wrong server" errors (stale DNS or duplicate SPNs), DNS registration failures, Wi-Fi drops
+  (disconnects the user or sleep asked for are left out), cable link down on Intel NICs and clock jumps.
+- **Slow boot and logon**: startups over 2 minutes and shutdowns over 1 minute from Windows' own Diagnostics-Performance
+  measurements, split into "before the desktop" and "after the desktop", and the apps, drivers, services and Group
+  Policy Windows measured as slowing them, worst first.
+- **Timeline**: one list, newest first, of boots, clean shutdowns, who asked for a restart and why, sleep and wake,
+  unexpected restarts and blue screens, installed updates, driver and service installs, software changes, GPU hangs,
+  app crashes, hardware errors, network drops and other serious issues. Repeats within an hour fold into one line
+  ("x6 until 14:20"). Shown in the app, the last 15 entries in the ticket summary, and in full in the HTML and JSON.
+- **Several PCs at once**: click **Several PCs...** (or use the CLI's `--computers`, `--computers-file` or
+  `--ad-group`) to scan a list of computers or an AD group four at a time and get one red/amber/green table, worst
+  first, with the headline finding for each. Double-click a computer to open its full results. A PC that can't be
+  reached shows as "Failed" without stopping the rest. Save the table as HTML or CSV.
 - **Graphics diagnostics**: the display adapter, driver version and date (amber if over a year old, red if Device
   Manager reports a problem such as code 43), live kernel dumps in `C:\Windows\LiveKernelReports` (GPU timeouts and
   black screens Windows recovered from without a blue screen), and a scan of AMD and NVIDIA's own log folders
@@ -134,6 +167,8 @@ from an RMM script, a scheduled task, or PowerShell when you can't (or don't wan
 ```
 EventTriageCli.exe [-c NAME] [-w 1h|24h|7d|30d] [-f text|json|csv|html] [-o PATH] [-r rules.json]
                    [--baseline PATH] [--save-baseline PATH] [--no-health] [--all-events] [--exit-zero] [-q]
+EventTriageCli.exe --computers A,B,C | --computers-file PATH | --ad-group NAME
+                   [--parallel N] [--reports-dir DIR] [-w ...] [-f text|json|csv|html] [-o PATH]
 ```
 
 - Default output is the same plain-text ticket summary as "Copy summary for ticket", on standard output.
@@ -146,6 +181,11 @@ EventTriageCli.exe [-c NAME] [-w 1h|24h|7d|30d] [-f text|json|csv|html] [-o PATH
 - `--save-baseline PATH` saves this scan as a baseline; `--baseline PATH` adds a "Since baseline" section to the text
   and JSON output (new kinds of issue, recurring issues, issues not seen since, health changes). Both can be used
   in the same run to compare with the last scan and then roll the baseline forward.
+- **Several computers**: `--computers PC01,PC02`, `--computers-file pcs.txt` (one per line, `#` comments) and
+  `--ad-group "Workstations"` (nested groups included, needs a domain-joined PC) can be combined. They're scanned
+  `--parallel N` at a time (default 4) and printed as one table, worst first, in the chosen `-f` format.
+  `--reports-dir DIR` also saves each PC's full HTML report, linked from the HTML table. The exit code is the worst
+  status; a PC that couldn't be scanned counts as amber, and `3` means none could be scanned.
 
 ```powershell
 # RMM script: attach the summary to the ticket and alert on red
@@ -155,6 +195,8 @@ EventTriageCli.exe [-c NAME] [-w 1h|24h|7d|30d] [-f text|json|csv|html] [-o PATH
 .\EventTriageCli.exe -q --baseline C:\Temp\pc01-base.json
 # JSON for a dashboard
 .\EventTriageCli.exe -f json -w 7d -o C:\Temp\triage.json
+# Every workstation in an AD group, one HTML table with a full report per PC
+.\EventTriageCli.exe --ad-group "Workstations" -w 7d -f html -o C:\Temp\fleet.html --reports-dir C:\Temp\pcs
 ```
 
 Publish it with `dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-singlefile`
@@ -238,7 +280,7 @@ Comments (`//`) and trailing commas are allowed.
 |---|---|---|
 | `source` / `sources` | Yes (one of them) | Event provider/source name, or a list of names that share the rule. |
 | `eventIds` | Yes | One or more event IDs. |
-| `log` | No | `System`, `Application` or `Security`. Leave out to match any log. Rules with `"log": "Security"` decide which Security event IDs are collected. |
+| `log` | No | `System`, `Application`, `Security`, or any other log name such as `Microsoft-Windows-WLAN-AutoConfig/Operational`. Leave out to match any log. Rules with `"log": "Security"` decide which Security event IDs are collected, and naming another log makes EventTriage read that log for the rule's IDs. |
 | `category` | Yes | Dashboard category. New category names get their own tile automatically. |
 | `severity` | No (default `Medium`) | `Low`, `Medium`, `High` or `Critical`. Low/Medium make the tile amber; High/Critical make it red. |
 | `title` | No | Short label for the badge and summary (defaults to the category). |
@@ -265,7 +307,14 @@ Details > XML) and copy `Provider Name`.
 - `{LogonType|logonType}` turns `3` into `3 (Network)`; `{param2|win32}` turns a Service Control Manager code
   like `%%1053` (or an HRESULT like `%%2147943515`) into `error 1053: The service did not respond...`;
   `{BugcheckCode|bugcheck}` shows `0 (no blue screen: ...)` or a hex stop code; `{#5|livekernel}` turns a
-  LiveKernelEvent code like `141` into `141 (VIDEO_ENGINE_TIMEOUT_DETECTED)`; `|upper` and `|lower` also exist.
+  LiveKernelEvent code like `141` into `141 (VIDEO_ENGINE_TIMEOUT_DETECTED)`; `{BootTime|ms}` turns `183400` into
+  `183 s`; `{msg:Primary Device Name|pcidevice}` turns `PCI\VEN_10EC&DEV_C822...` into `Realtek device 10EC:C822`;
+  `|upper` and `|lower` also exist.
+- `{msg:Label}` takes the value after `Label:` in the event's message, for providers that put their details in the
+  text (WHEA's `Component:` and `Error Type:`). A label matches the end of the line's label, so `{msg:Component}` also
+  finds `Reported by component: Processor Core`.
+- A named field that isn't in the event data falls back to the message line with the same words, so
+  `{FriendlyName}` also finds `Friendly Name : Dropbox`.
 - Missing values show as `-`. If none of the fields exist on an event, no details line is shown.
 
 If two rules match the same event, the first one in the file wins.
@@ -311,18 +360,19 @@ given strings, case-insensitive, for example `["OUTLOOK.EXE", "WINWORD.EXE"]`.
 
 | Category | Source and event IDs |
 |---|---|
-| Disk / storage | disk 7, 11, 51, 153; storahci / stornvme 129; Ntfs 55, 98 (Warning or worse); volmgr 161 |
+| Disk / storage | disk 7, 11, 51, 52 (predicted failure), 153; storahci / stornvme 129; Intel RST (iaStor*) 9, 129; Ntfs 55, 98 (Warning or worse); volmgr 161 |
 | BSOD / unexpected shutdown | Kernel-Power 41 (split into "no blue screen" for bugcheck 0 and "after blue screen"); BugCheck 1001; EventLog 6008; volmgr 46 (crash dumps not set up) |
-| Hardware errors | WHEA-Logger 17, 18, 19, 47 |
+| Hardware errors | WHEA-Logger 17 (PCIe), 19 (CPU), 47 (memory), 18 (fatal), any other WHEA error; MemoryDiagnostics-Results 1102, 1202; Kernel-Processor-Power 37 (CPU slowed by firmware) |
 | Failed logons / lockouts | Security 4625, 4740 |
 | Service failures | Service Control Manager 7000, 7001, 7023, 7031, 7034 |
-| App crashes / hangs | Application Error 1000, Application Hang 1002 |
-| Network / DNS | DNS Client 1014 |
+| App crashes / hangs | Application Error 1000, Application Hang 1002, .NET Runtime 1026 |
+| Network / DNS | DNS Client 1014, 8015/8018/8019/8020 (registration); Dhcp-Client 1001, 1002, 1003; Tcpip 4199 (IP conflict); NETLOGON 3210 (trust broken), 5719; Security-Kerberos 4; WLAN-AutoConfig 8002, 8003; Intel NIC 27 (link down) |
 | Group Policy | GroupPolicy 1129, 1085 |
 | Windows Update | WindowsUpdateClient 20 (install failed; Store app failures go to the harmless list) |
 | Display / drivers | Display 4101 (driver reset); nvlddmkm 153 (GPU reset), 13/14 (graphics exception), any other nvlddmkm error; any error from AMD's amdkmdag/amdkmdap/amdwddmg/atikmdag/amdfendr/amdlog; WER 1001 "LiveKernelEvent" with the code decoded |
 | Certificates / TLS | CertificateServicesClient-AutoEnrollment 6, 13; Schannel 36870 |
-| Time sync | Time-Service 36 (not synced for a day), 129, 134 (time source unreachable) |
+| Time sync | Time-Service 36 (not synced for a day), 50 (clock off by 5+ seconds), 129, 134 (time source unreachable) |
+| Slow boot / logon | Diagnostics-Performance 100 (startup over 2 minutes), 101-110 (what slowed it), 200 (shutdown over 1 minute), 201-203 |
 
 Office and Teams crashes and hangs (Application Error 1000 / Application Hang 1002 for OUTLOOK.EXE, WINWORD.EXE,
 EXCEL.EXE and friends) get their own "Office app crash/hang" issue with Office-specific fixes.
