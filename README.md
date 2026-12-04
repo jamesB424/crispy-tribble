@@ -84,6 +84,13 @@ dotnet run --project src/EventTriage.App
 
 Or open `EventTriage.sln` in Visual Studio, set **EventTriage.App** as the startup project and press F5.
 
+### Download a release
+
+The repository's **Releases** page has ready-made zips: the self-contained exes plus `rules.json`, and the small
+runtime-dependent versions. To make a new release, either push a version tag
+(`git tag v1.1.0 && git push origin v1.1.0`) or open **Actions > release > Run workflow** and type the version. The
+workflow builds, runs the unit tests, stamps the version into the exes and publishes the release.
+
 ### Publish a single-file exe
 
 ```powershell

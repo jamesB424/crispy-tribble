@@ -1,0 +1,80 @@
+name: release
+
+# Publishes a GitHub Release with the exes attached.
+# Either push a tag:            git tag v1.1.0 && git push origin v1.1.0
+# or run it from the Actions tab ("release" > Run workflow) and type a version; the tag is created for you.
+on:
+  push:
+    tags: [ 'v*.*.*' ]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, e.g. 1.1.0 (creates tag v1.1.0 on the selected branch)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Work out the version
+        id: v
+        shell: pwsh
+        run: |
+          $raw = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.version }}" } else { "${{ github.ref_name }}" }
+          $version = $raw.Trim().TrimStart('v', 'V')
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 1.2.3, got '$raw'" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+
+      - name: Test
+        run: |
+          dotnet build EventTriage.sln -c Release -p:Version=${{ steps.v.outputs.version }}
+          dotnet test tests/EventTriage.Tests -c Release --no-build
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          $v = "${{ steps.v.outputs.version }}"
+          dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-singlefile -p:Version=$v
+          dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-singlefile -p:Version=$v
+          dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-small -p:Version=$v
+          dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-small -p:Version=$v
+          New-Item -ItemType Directory -Force out, full, small | Out-Null
+          Copy-Item src/EventTriage.App/bin/Release/publish/win-x64/EventTriage.exe, src/EventTriage.App/bin/Release/publish/win-x64/rules.json full/
+          Copy-Item src/EventTriage.Cli/bin/Release/publish/win-x64/EventTriageCli.exe full/
+          Copy-Item src/EventTriage.App/bin/Release/publish/win-x64-small/EventTriage.exe, src/EventTriage.App/bin/Release/publish/win-x64-small/rules.json small/
+          Copy-Item src/EventTriage.Cli/bin/Release/publish/win-x64-small/EventTriageCli.exe small/
+          Compress-Archive -Path full/* -DestinationPath "out/EventTriage-$v-win-x64.zip"
+          Compress-Archive -Path small/* -DestinationPath "out/EventTriage-$v-win-x64-small.zip"
+          Copy-Item full/EventTriage.exe out/EventTriage.exe
+          Copy-Item full/rules.json out/rules.json
+          Get-ChildItem out | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+
+      - name: Create the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ steps.v.outputs.tag }}"
+          $notes = @"
+          **Downloads**
+          - ``EventTriage-${{ steps.v.outputs.version }}-win-x64.zip``: EventTriage.exe, EventTriageCli.exe and rules.json. Self-contained, nothing to install.
+          - ``EventTriage-${{ steps.v.outputs.version }}-win-x64-small.zip``: the same, a few MB each, for PCs that already have the .NET 8 Desktop Runtime.
+          - ``EventTriage.exe`` / ``rules.json`` on their own, if you just want the app.
+
+          Windows SmartScreen may ask you to confirm the first run ("More info" > "Run anyway").
+          "@
+          gh release create $tag (Get-ChildItem out).FullName --target "${{ github.sha }}" --title "EventTriage ${{ steps.v.outputs.version }}" --notes $notes
