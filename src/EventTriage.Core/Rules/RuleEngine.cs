@@ -34,7 +34,7 @@ public sealed class RuleEngine
 
         string? details = null;
         if (!string.IsNullOrWhiteSpace(rule.Details))
-            details = DetailTemplate.Render(rule.Details, EventDataParser.Parse(e.Xml));
+            details = DetailTemplate.Render(rule.Details, EventDataParser.Parse(e.Xml), e.Message);
         return new RuleMatch(rule, details);
     }
 

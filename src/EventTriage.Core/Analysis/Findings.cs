@@ -16,6 +16,8 @@ public sealed record Finding(StatusColor Severity, string Title, string Detail, 
 public static class FindingsBuilder
 {
     public const string GpuCategory = "Display / drivers";
+    public const string HardwareCategory = "Hardware errors";
+    public const string DiskCategory = "Disk / storage";
 
     /// <summary>How far back from a crash to look for graphics trouble.</summary>
     public static readonly TimeSpan GpuLookback = TimeSpan.FromMinutes(60);
@@ -27,9 +29,12 @@ public static class FindingsBuilder
         var findings = new List<Finding>();
         var gpuEvents = events.Where(IsGpuEvent).OrderBy(e => e.TimeCreated).ToList();
         var liveDumps = gpu?.GraphicsLiveDumps.ToList() ?? [];
+        var hardware = events.Where(IsHardwareEvent).OrderBy(e => e.TimeCreated).ToList();
 
         foreach (var restart in Restarts(events).Take(maxRestarts))
-            findings.Add(DescribeRestart(restart, crashes, gpuEvents, liveDumps, gpu));
+            findings.Add(DescribeRestart(restart, crashes, gpuEvents, liveDumps, gpu, hardware));
+
+        if (HardwareTrouble(hardware) is { } hw) findings.Add(hw);
 
         if (GpuTrouble(gpuEvents, liveDumps, gpu) is { } trouble) findings.Add(trouble);
         if (DriverChange(crashes, gpuEvents, liveDumps) is { } change) findings.Add(change);
@@ -38,6 +43,15 @@ public static class FindingsBuilder
     }
 
     public static bool IsGpuEvent(TriageEvent e) => e.Flag?.Rule.Category == GpuCategory;
+
+    /// <summary>
+    /// Hardware errors (WHEA, memory test, CPU throttling) and the serious disk events (bad blocks, predicted
+    /// failure, controller errors). Disk retries and resets of Medium severity and below are left out: on their
+    /// own they're too common to call a hardware fault.
+    /// </summary>
+    public static bool IsHardwareEvent(TriageEvent e) => e.Flag?.Rule is { } r &&
+        (r.Category == HardwareCategory && r.Severity >= RuleSeverity.Medium ||
+         r.Category == DiskCategory && r.Severity >= RuleSeverity.High && r.AllSources.Any(s => s.Equals("disk", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>One unclean restart: the Kernel-Power 41 logged at boot and the EventLog 6008 that goes with it.</summary>
     public sealed record Restart(TriageEvent? KernelPower, TriageEvent? Unexpected, DateTime? ShutdownTime, uint? Bugcheck)
@@ -91,7 +105,8 @@ public static class FindingsBuilder
         return null;
     }
 
-    private static Finding DescribeRestart(Restart r, CrashInsight? crashes, List<TriageEvent> gpuEvents, List<LiveDump> liveDumps, GpuInsight? gpu)
+    private static Finding DescribeRestart(Restart r, CrashInsight? crashes, List<TriageEvent> gpuEvents, List<LiveDump> liveDumps, GpuInsight? gpu,
+        List<TriageEvent> hardware)
     {
         var at = r.When;
         var dump = crashes?.Dumps.Where(d => (d.Time - at).Duration() <= TimeSpan.FromMinutes(15)).OrderBy(d => (d.Time - at).Duration()).FirstOrDefault();
@@ -101,6 +116,7 @@ public static class FindingsBuilder
         var gpuBefore = gpuEvents.Where(e => e.TimeCreated <= at.AddMinutes(1) && e.TimeCreated >= at - GpuLookback).ToList();
         var dumpsBefore = liveDumps.Where(d => d.Dump.Time <= at.AddMinutes(1) && d.Dump.Time >= at - GpuLookback).ToList();
         var gpuRelated = gpuBefore.Count > 0 || dumpsBefore.Count > 0 || (code is uint c && StopCodes.IsGraphics(c));
+        var hwBefore = hardware.Where(e => e.TimeCreated <= at.AddMinutes(1) && e.TimeCreated >= at - GpuLookback).ToList();
 
         var detail = new List<string>();
         var pieces = new List<string>();
@@ -110,6 +126,8 @@ public static class FindingsBuilder
         if (dump is not null) detail.Add($"Crash dump {dump.FileName}: {dump.StopText}. {dump.Stop.Meaning}");
         if (gpuBefore.Count > 0 || dumpsBefore.Count > 0)
             detail.Add("Graphics trouble in the hour before: " + GpuSummary(gpuBefore, dumpsBefore) + ".");
+        if (hwBefore.Count > 0)
+            detail.Add("Hardware errors in the hour before: " + EventSummary(hwBefore) + ".");
 
         string title, fix;
         var vendor = gpu?.PrimaryVendor ?? GpuVendor.Other;
@@ -118,11 +136,18 @@ public static class FindingsBuilder
             var stop = StopCodes.Lookup(code!.Value);
             title = $"Blue screen {stop.Name} (0x{code:X}) at {T(at)}";
             fix = stop.Fix;
+            if (hwBefore.Count > 0 && !gpuRelated)
+                fix = $"Hardware errors came first, so start there: {HardwareFix(hwBefore)} Then: {fix}";
         }
         else if (gpuRelated)
         {
             title = $"Hard reset at {T(at)} right after the graphics driver hung (no blue screen)";
             fix = GpuFix(vendor) + " A hard reset during a GPU hang also points at the power supply: check the PSU and its PCIe cables, especially if it happens in games.";
+        }
+        else if (hwBefore.Count > 0)
+        {
+            title = $"Hard reset at {T(at)} after hardware errors (no blue screen)";
+            fix = HardwareFix(hwBefore) + " If it keeps happening, also check the PSU: unstable power shows up as hardware errors too.";
         }
         else
         {
@@ -136,6 +161,37 @@ public static class FindingsBuilder
         }
         return new Finding(StatusColor.Red, title, string.Join(" ", detail), fix, at);
     }
+
+    /// <summary>One finding for all hardware errors in the window: what failed, how often, and the first fix to try.</summary>
+    private static Finding? HardwareTrouble(List<TriageEvent> hardware)
+    {
+        if (hardware.Count == 0) return null;
+        var worst = hardware.Max(e => e.Flag!.Rule.Severity);
+        var escalated = hardware.GroupBy(e => e.Flag!.Rule).Any(g => g.Key.EscalateAtCount is int n && g.Count() >= n);
+        var severity = worst >= RuleSeverity.High || escalated ? StatusColor.Red : StatusColor.Amber;
+        var kinds = hardware.GroupBy(e => e.Flag!.Rule.DisplayTitle).OrderByDescending(g => g.Max(e => e.Flag!.Rule.Severity)).ThenByDescending(g => g.Count()).ToList();
+        var title = kinds.Count == 1
+            ? $"{kinds[0].Key}: {kinds[0].Count()} in this window"
+            : $"Hardware errors: {hardware.Count} in this window ({string.Join(", ", kinds.Take(3).Select(k => k.Key.ToLowerInvariant()))})";
+        return new Finding(severity, title, EventSummary(hardware) + ".", HardwareFix(hardware), hardware.Max(e => e.TimeCreated));
+    }
+
+    /// <summary>The fix of the most severe hardware rule involved.</summary>
+    private static string HardwareFix(IReadOnlyList<TriageEvent> events) =>
+        events.OrderByDescending(e => e.Flag!.Rule.Severity).ThenByDescending(e => e.TimeCreated)
+            .Select(e => e.Flag!.Rule.Fix).FirstOrDefault(f => !string.IsNullOrWhiteSpace(f))
+        ?? "Update the BIOS, remove overclocks, and test RAM and storage.";
+
+    /// <summary>"Corrected PCIe error x12 (last 2026-01-02 10:00; Realtek device 10EC:8168)".</summary>
+    private static string EventSummary(IReadOnlyList<TriageEvent> events) =>
+        string.Join(", ", events.GroupBy(e => e.Flag!.Rule.DisplayTitle)
+            .OrderByDescending(g => g.Max(e => e.Flag!.Rule.Severity)).ThenByDescending(g => g.Count())
+            .Select(g =>
+            {
+                var detail = g.Select(e => e.Flag!.Details).Where(d => !string.IsNullOrWhiteSpace(d))
+                    .GroupBy(d => d!, StringComparer.OrdinalIgnoreCase).OrderByDescending(d => d.Count()).Select(d => d.Key).FirstOrDefault();
+                return $"{g.Key} x{g.Count()} (last {T(g.Max(e => e.TimeCreated))}{(detail is null ? "" : "; " + detail)})";
+            }));
 
     private static Finding? GpuTrouble(List<TriageEvent> gpuEvents, List<LiveDump> liveDumps, GpuInsight? gpu)
     {

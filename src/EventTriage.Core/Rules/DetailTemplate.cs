@@ -6,15 +6,20 @@ namespace EventTriage.Core.Rules;
 /// <summary>
 /// Fills a rule's "details" template from event data.
 /// {Name} inserts a named data item, {#0} the first data item by position,
-/// and {Name|logonType} or {Name|win32} applies a formatter. Missing values become "-";
-/// if every placeholder is missing the result is null.
+/// and {Name|logonType} or {Name|win32} applies a formatter. {msg:Label} takes the value after "Label:"
+/// in the rendered message (WHEA and Diagnostics-Performance print their details that way), and a named
+/// item missing from EventData falls back to the message label with the same words ("FriendlyName" finds
+/// "Friendly Name : ..."). Missing values become "-"; if every placeholder is missing the result is null.
 /// </summary>
 public static partial class DetailTemplate
 {
-    [GeneratedRegex(@"\{(?<key>#?\w+)(\|(?<fmt>\w+))?\}")]
+    [GeneratedRegex(@"\{(?<key>#?\w+|msg:[^}|]+)(\|(?<fmt>\w+))?\}")]
     private static partial Regex Placeholder();
 
-    public static string? Render(string? template, EventData data)
+    [GeneratedRegex(@"(?<=[a-z])(?=[A-Z])")]
+    private static partial Regex CamelBoundary();
+
+    public static string? Render(string? template, EventData data, string? message = null)
     {
         if (string.IsNullOrWhiteSpace(template)) return null;
         var found = 0;
@@ -29,9 +34,14 @@ public static partial class DetailTemplate
                     ? data.Ordered[index]
                     : null;
             }
+            else if (key.StartsWith("msg:", StringComparison.OrdinalIgnoreCase))
+            {
+                value = MessageValue(message, key[4..]);
+            }
             else
             {
                 value = data.Get(key);
+                if (string.IsNullOrWhiteSpace(value)) value = MessageValue(message, CamelBoundary().Replace(key, " "));
             }
 
             if (m.Groups["fmt"].Success) value = ApplyFormat(m.Groups["fmt"].Value, value);
@@ -45,8 +55,32 @@ public static partial class DetailTemplate
         return total > 0 && found == 0 ? null : result;
     }
 
+    /// <summary>
+    /// The value on the first message line whose label ends with <paramref name="label"/>, e.g. "Error Type"
+    /// finds "Error Type: Cache Hierarchy Error" and "Component" finds "Reported by component: Processor Core".
+    /// </summary>
+    public static string? MessageValue(string? message, string label)
+    {
+        if (string.IsNullOrWhiteSpace(message) || string.IsNullOrWhiteSpace(label)) return null;
+        label = label.Trim();
+        foreach (var raw in message.Split('\n'))
+        {
+            var line = raw.Trim();
+            var colon = line.IndexOf(':');
+            if (colon <= 0) continue;
+            var name = line[..colon].Trim();
+            if (!name.EndsWith(label, StringComparison.OrdinalIgnoreCase)) continue;
+            if (name.Length > label.Length && char.IsLetterOrDigit(name[name.Length - label.Length - 1])) continue;
+            var value = line[(colon + 1)..].Trim();
+            return value.Length == 0 ? null : value;
+        }
+        return null;
+    }
+
     private static string? ApplyFormat(string format, string? value) => format.ToLowerInvariant() switch
     {
+        "pcidevice" => PciDevice(value),
+        "ms" => Milliseconds(value),
         "logontype" => LogonTypeName(value),
         "win32" => Win32Error(value),
         "bugcheck" => BugcheckCode(value),
@@ -55,6 +89,37 @@ public static partial class DetailTemplate
         "lower" => value?.ToLowerInvariant(),
         _ => value,
     };
+
+    private static readonly Dictionary<string, string> PciVendors = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["8086"] = "Intel", ["1022"] = "AMD", ["1002"] = "AMD/ATI graphics", ["10DE"] = "NVIDIA",
+        ["10EC"] = "Realtek", ["14E4"] = "Broadcom", ["168C"] = "Qualcomm Atheros", ["17CB"] = "Qualcomm",
+        ["144D"] = "Samsung", ["15B7"] = "SanDisk/WD", ["1987"] = "Phison", ["1C5C"] = "SK hynix",
+        ["126F"] = "Silicon Motion", ["1E0F"] = "Kioxia", ["1179"] = "Toshiba", ["1B4B"] = "Marvell",
+        ["1B21"] = "ASMedia", ["1912"] = "Renesas USB", ["1D6A"] = "Aquantia", ["2646"] = "Kingston",
+        ["1CC1"] = "ADATA", ["c0a9"] = "Micron/Crucial", ["1344"] = "Micron/Crucial", ["1E4B"] = "MAXIO",
+        ["14C3"] = "MediaTek", ["8087"] = "Intel",
+    };
+
+    /// <summary>"PCI\VEN_10EC&amp;DEV_C822&amp;..." becomes "Realtek device 10EC:C822 (PCI\VEN_10EC&amp;DEV_C822...)".</summary>
+    public static string? PciDevice(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return value;
+        var m = Regex.Match(value, @"VEN_(?<v>[0-9A-F]{4})&DEV_(?<d>[0-9A-F]{4})", RegexOptions.IgnoreCase);
+        if (!m.Success) return value.Trim();
+        var vendor = PciVendors.TryGetValue(m.Groups["v"].Value, out var name) ? name : "Unknown vendor";
+        return $"{vendor} device {m.Groups["v"].Value.ToUpperInvariant()}:{m.Groups["d"].Value.ToUpperInvariant()}";
+    }
+
+    /// <summary>"93412" or "93412ms" becomes "93.4 s"; small values stay in ms.</summary>
+    public static string? Milliseconds(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return value;
+        var digits = value.Trim();
+        if (digits.EndsWith("ms", StringComparison.OrdinalIgnoreCase)) digits = digits[..^2].Trim();
+        if (!long.TryParse(digits, out var ms)) return value.Trim();
+        return ms < 1000 ? $"{ms} ms" : (ms / 1000.0).ToString(ms < 100_000 ? "0.0" : "0", System.Globalization.CultureInfo.InvariantCulture) + " s";
+    }
 
     /// <summary>WER LiveKernelEvent codes are hex without a prefix ("141", "1a8"): "141 (VIDEO_ENGINE_TIMEOUT_DETECTED)".</summary>
     public static string? LiveKernelCode(string? value)
