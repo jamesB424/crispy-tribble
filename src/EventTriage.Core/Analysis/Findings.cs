@@ -36,6 +36,7 @@ public static class FindingsBuilder
 
         if (HardwareTrouble(hardware) is { } hw) findings.Add(hw);
         if (NetworkDrops(events) is { } net) findings.Add(net);
+        if (SlowBoot(events) is { } boot) findings.Add(boot);
 
         if (GpuTrouble(gpuEvents, liveDumps, gpu) is { } trouble) findings.Add(trouble);
         if (DriverChange(crashes, gpuEvents, liveDumps) is { } change) findings.Add(change);
@@ -195,6 +196,79 @@ public static class FindingsBuilder
         var detail = EventSummary(drops) + $". About {drops.Count / days:0.#} a day over this window.";
         return new Finding(drops.Count >= 20 ? StatusColor.Red : StatusColor.Amber, title, detail, top.First().Flag!.Rule.Fix, drops.Max(e => e.TimeCreated));
     }
+
+    public const string BootCategory = "Slow boot / logon";
+
+    /// <summary>Milliseconds from a Diagnostics-Performance field ("93412" or "93412ms"), or null.</summary>
+    public static long? PerfMs(TriageEvent e, string key)
+    {
+        var v = DetailTemplate.Field(EventDataParser.Parse(e.Xml), e.Message, key)?.Trim();
+        if (v is null) return null;
+        if (v.EndsWith("ms", StringComparison.OrdinalIgnoreCase)) v = v[..^2].Trim();
+        return long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ms) ? ms : null;
+    }
+
+    /// <summary>
+    /// Slow startups with what slowed them: the apps, drivers, services and policies that Windows itself measured
+    /// as taking longer than usual, worst first.
+    /// </summary>
+    private static Finding? SlowBoot(IReadOnlyList<TriageEvent> events)
+    {
+        var boots = events.Where(e => e.EventId == 100 && e.Flag?.Rule.Category == BootCategory).OrderByDescending(e => e.TimeCreated).ToList();
+        var culprits = events.Where(e => e.Flag?.Rule.Category == BootCategory && e.EventId is >= 101 and <= 110).ToList();
+        if (boots.Count == 0 && culprits.Count < 3) return null;
+
+        var named = culprits
+            .Select(e => (Event: e, Name: DetailTemplate.Field(EventDataParser.Parse(e.Xml), e.Message, "FriendlyName") ?? DetailTemplate.Field(EventDataParser.Parse(e.Xml), e.Message, "Name") ?? e.Flag!.Rule.DisplayTitle,
+                Ms: PerfMs(e, "DegradationTime") ?? 0))
+            .GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (Name: g.Key, Rule: g.First().Event.Flag!.Rule, Count: g.Count(), Worst: g.Max(c => c.Ms)))
+            .OrderByDescending(c => c.Worst).ThenByDescending(c => c.Count)
+            .ToList();
+
+        string title;
+        var severity = StatusColor.Amber;
+        var detail = new List<string>();
+        if (boots.Count > 0)
+        {
+            var last = boots[0];
+            var total = PerfMs(last, "BootTime");
+            var main = PerfMs(last, "MainPathBootTime");
+            var post = PerfMs(last, "BootPostBootTime");
+            var avg = boots.Select(b => PerfMs(b, "BootTime")).Where(v => v is not null).Select(v => v!.Value).DefaultIfEmpty().Average();
+            title = $"Slow startup: {boots.Count} boot(s) over 2 minutes, latest {Ms(total)}";
+            detail.Add($"Latest on {T(last.TimeCreated)}: {Ms(total)} in total, desktop after {Ms(main)}, usable {Ms(post)} after that." +
+                       (boots.Count > 1 ? $" Average of the slow boots: {Ms((long)avg)}." : ""));
+            if (post is long p && main is long m && p > m)
+                detail.Add("Most of it is after the desktop appears, so startup apps and services are the place to look.");
+            else if (main is not null)
+                detail.Add("Most of it is before the desktop appears: drivers, services, Group Policy and the disk.");
+            if (total >= 300_000) severity = StatusColor.Red;
+        }
+        else
+        {
+            title = $"Startup slowed by {named.Count} app(s), driver(s) or service(s)";
+        }
+        if (named.Count > 0)
+            detail.Add("Slowed by: " + string.Join(", ", named.Take(5).Select(c => $"{c.Name} ({CulpritKind(c.Rule)}, up to +{Ms(c.Worst)}{(c.Count > 1 ? $", {c.Count} boots" : "")})")) + ".");
+
+        var fix = named.Count > 0
+            ? $"Start with {named[0].Name}: {named[0].Rule.Fix} Then check the disk: a hard drive or a failing SSD makes every boot slow."
+            : boots[0].Flag!.Rule.Fix ?? "";
+        var time = boots.Count > 0 ? boots[0].TimeCreated : culprits.Max(c => c.TimeCreated);
+        return new Finding(severity, title, string.Join(" ", detail), fix, time);
+    }
+
+    private static string CulpritKind(TriageRule r) => r.DisplayTitle switch
+    {
+        "App slowed startup" => "startup app",
+        "Driver slowed startup" => "driver",
+        "Service slowed startup" => "service",
+        "Group Policy slowed startup or logon" => "Group Policy",
+        _ => "Windows startup step",
+    };
+
+    private static string Ms(long? ms) => ms is long v ? DetailTemplate.Milliseconds(v.ToString(CultureInfo.InvariantCulture))! : "unknown";
 
     /// <summary>The fix of the most severe hardware rule involved.</summary>
     private static string HardwareFix(IReadOnlyList<TriageEvent> events) =>

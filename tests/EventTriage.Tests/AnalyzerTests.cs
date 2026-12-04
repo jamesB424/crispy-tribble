@@ -50,7 +50,7 @@ public class AnalyzerTests
     public void Dashboard_lists_every_category_with_green_when_clean()
     {
         var result = Analyze(TestData.Event("Other", 1));
-        Assert.Equal(12, result.Categories.Count);
+        Assert.Equal(13, result.Categories.Count);
         Assert.All(result.Categories, c => Assert.Equal(StatusColor.Green, c.Status));
         Assert.Equal(StatusColor.Green, result.OverallStatus);
         Assert.Equal("No known issues found.", result.TopIssuesLine);

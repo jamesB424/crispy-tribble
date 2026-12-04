@@ -16,7 +16,8 @@
     "Windows Update",
     "Display / drivers",
     "Certificates / TLS",
-    "Time sync"
+    "Time sync",
+    "Slow boot / logon"
   ],
   "rules": [
     {
@@ -565,6 +566,104 @@
       "explanation": "The time service found the clock more than 5 seconds out and corrected it. Repeats mean the clock drifts or the time source is unreliable; Kerberos fails if it gets to 5 minutes.",
       "fix": "Check the time source with 'w32tm /query /source' (domain PCs should use the domain hierarchy), and replace the CMOS battery if the clock is wrong after every boot.",
       "escalateAtCount": 5
+    },
+    {
+      "source": "Microsoft-Windows-Diagnostics-Performance",
+      "eventIds": [100],
+      "log": "Microsoft-Windows-Diagnostics-Performance/Operational",
+      "data": { "BootTime": "^(1[2-9]\\d{4}|[2-9]\\d{5}|\\d{7,})$" },
+      "category": "Slow boot / logon",
+      "severity": "Medium",
+      "title": "Slow startup",
+      "explanation": "Windows took over 2 minutes from power-on to a usable desktop. The boot time is split into the part before the desktop appears and the 'post boot' part where startup apps and services are still loading. The events after it name what slowed it down.",
+      "details": "Boot {BootTime|ms}: desktop after {MainPathBootTime|ms}, usable {BootPostBootTime|ms} later",
+      "fix": "Look at the culprits EventTriage lists under Findings. Trim startup apps (Task Manager > Startup apps), update or remove the drivers and services named, and check the disk: a hard drive or a failing SSD makes every boot slow.",
+      "escalateAtCount": 5
+    },
+    {
+      "source": "Microsoft-Windows-Diagnostics-Performance",
+      "eventIds": [101],
+      "log": "Microsoft-Windows-Diagnostics-Performance/Operational",
+      "category": "Slow boot / logon",
+      "severity": "Low",
+      "title": "App slowed startup",
+      "explanation": "A startup program took longer than usual and held up the boot.",
+      "details": "{FriendlyName} ({Name}) +{DegradationTime|ms}",
+      "fix": "Disable it in Task Manager > Startup apps if it isn't needed at logon, or update it.",
+      "escalateAtCount": 10
+    },
+    {
+      "source": "Microsoft-Windows-Diagnostics-Performance",
+      "eventIds": [102],
+      "log": "Microsoft-Windows-Diagnostics-Performance/Operational",
+      "category": "Slow boot / logon",
+      "severity": "Low",
+      "title": "Driver slowed startup",
+      "explanation": "A driver took longer than usual to start and held up the boot.",
+      "details": "{FriendlyName} ({Name}) +{DegradationTime|ms}",
+      "fix": "Update the driver (or the software that installed it). If it belongs to hardware that's no longer there, uninstall the device in Device Manager with 'Show hidden devices'.",
+      "escalateAtCount": 10
+    },
+    {
+      "source": "Microsoft-Windows-Diagnostics-Performance",
+      "eventIds": [103],
+      "log": "Microsoft-Windows-Diagnostics-Performance/Operational",
+      "category": "Slow boot / logon",
+      "severity": "Low",
+      "title": "Service slowed startup",
+      "explanation": "A service took longer than usual to start and held up the boot.",
+      "details": "{FriendlyName} ({Name}) +{DegradationTime|ms}",
+      "fix": "Update the software that owns the service, or set it to 'Automatic (Delayed Start)' if it isn't needed right away.",
+      "escalateAtCount": 10
+    },
+    {
+      "source": "Microsoft-Windows-Diagnostics-Performance",
+      "eventIds": [104, 105, 106, 109, 110],
+      "log": "Microsoft-Windows-Diagnostics-Performance/Operational",
+      "category": "Slow boot / logon",
+      "severity": "Low",
+      "title": "Windows startup step slowed startup",
+      "explanation": "A part of Windows startup (core system, prefetching, a device, or the session manager) took longer than usual. Often a slow or busy disk.",
+      "details": "{FriendlyName} +{DegradationTime|ms}",
+      "fix": "Check the disk (SMART, free space, and whether it's a hard drive), and update storage and chipset drivers.",
+      "escalateAtCount": 10
+    },
+    {
+      "source": "Microsoft-Windows-Diagnostics-Performance",
+      "eventIds": [107, 108],
+      "log": "Microsoft-Windows-Diagnostics-Performance/Operational",
+      "category": "Slow boot / logon",
+      "severity": "Low",
+      "title": "Group Policy slowed startup or logon",
+      "explanation": "Applying machine or user Group Policy took longer than usual. Common causes are slow links to the domain controller, logon scripts, drive mappings to unreachable shares, and software installation policies.",
+      "details": "{FriendlyName} +{DegradationTime|ms}",
+      "fix": "Run 'gpresult /h report.html' to see which policies and scripts run, look for drive maps or printers pointing at servers that no longer exist, and check the link to the DC.",
+      "escalateAtCount": 10
+    },
+    {
+      "source": "Microsoft-Windows-Diagnostics-Performance",
+      "eventIds": [200],
+      "log": "Microsoft-Windows-Diagnostics-Performance/Operational",
+      "data": { "ShutdownTime": "^([6-9]\\d{4}|\\d{6,})$" },
+      "category": "Slow boot / logon",
+      "severity": "Low",
+      "title": "Slow shutdown",
+      "explanation": "Shutting down took over a minute. The events after it name the app, service or device that held it up.",
+      "details": "Shutdown {ShutdownTime|ms}",
+      "fix": "Look at the culprits under Findings, and update or remove the software named.",
+      "escalateAtCount": 5
+    },
+    {
+      "source": "Microsoft-Windows-Diagnostics-Performance",
+      "eventIds": [201, 202, 203],
+      "log": "Microsoft-Windows-Diagnostics-Performance/Operational",
+      "category": "Slow boot / logon",
+      "severity": "Low",
+      "title": "Slowed shutdown",
+      "explanation": "An app, device or service held up shutdown.",
+      "details": "{FriendlyName} ({Name}) +{DegradationTime|ms}",
+      "fix": "Update or remove the software named. A service that always delays shutdown can often be fixed by updating its owner.",
+      "escalateAtCount": 10
     },
     {
       "source": "GroupPolicy",

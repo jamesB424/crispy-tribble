@@ -234,4 +234,42 @@ public class Round4Tests
         Assert.Equal("Kerberos ticket rejected (wrong server)", Engine.Match(TestData.Event("Microsoft-Windows-Security-Kerberos", 4, time: Now))!.Rule.Title);
         Assert.Equal("Clock was off by more than 5 seconds", Engine.Match(TestData.Event("Microsoft-Windows-Time-Service", 50, level: EventLevelKind.Warning, time: Now))!.Rule.Title);
     }
+
+    // ---- slow boot ----
+
+    private const string PerfLog = "Microsoft-Windows-Diagnostics-Performance/Operational";
+
+    private static TriageEvent Boot(DateTime at, long total, long main, long post) =>
+        TestData.Event("Microsoft-Windows-Diagnostics-Performance", 100, log: PerfLog, level: EventLevelKind.Critical, time: at,
+            xml: TestData.Xml("Microsoft-Windows-Diagnostics-Performance", 100, [("BootTsVersion", "2"), ("BootTime", total.ToString()), ("MainPathBootTime", main.ToString()), ("BootPostBootTime", post.ToString()), ("BootIsDegradation", "true")]));
+
+    private static TriageEvent Culprit(int id, DateTime at, string file, string name, long degradation) =>
+        TestData.Event("Microsoft-Windows-Diagnostics-Performance", id, log: PerfLog, level: EventLevelKind.Warning, time: at,
+            xml: TestData.Xml("Microsoft-Windows-Diagnostics-Performance", id, [("Name", file), ("FriendlyName", name), ("Version", "1.0"), ("TotalTime", (degradation + 2000).ToString()), ("DegradationTime", degradation.ToString())]));
+
+    [Fact]
+    public void Only_boots_over_two_minutes_are_flagged()
+    {
+        Assert.Null(Engine.Match(Boot(Now, 45_000, 20_000, 25_000)));
+        Assert.Null(Engine.Match(Boot(Now, 119_999, 60_000, 59_999)));
+        var slow = Engine.Match(Boot(Now, 183_400, 41_000, 142_400))!;
+        Assert.Equal("Slow startup", slow.Rule.Title);
+        Assert.Equal("Boot 183 s: desktop after 41.0 s, usable 142 s later", slow.Details);
+        Assert.NotNull(Engine.Match(Boot(Now, 1_200_000, 600_000, 600_000)));
+    }
+
+    [Fact]
+    public void Slow_boot_finding_names_the_culprits()
+    {
+        var at = Now.AddHours(-5);
+        var result = Analyze(null, null, Boot(at, 183_400, 41_000, 142_400),
+            Culprit(101, at, "Dropbox.exe", "Dropbox", 12_300), Culprit(103, at, "SomeAgent", "Some Agent Service", 31_000), Culprit(102, at, "oldvpn.sys", "Old VPN Driver", 900));
+
+        var f = Assert.Single(result.Findings, x => x.Title.StartsWith("Slow startup"));
+        Assert.Equal("Slow startup: 1 boot(s) over 2 minutes, latest 183 s", f.Title);
+        Assert.Contains("startup apps and services are the place to look", f.Detail);
+        Assert.Contains("Slowed by: Some Agent Service (service, up to +31.0 s), Dropbox (startup app, up to +12.3 s), Old VPN Driver (driver, up to +900 ms).", f.Detail);
+        Assert.StartsWith("Start with Some Agent Service:", f.Fix);
+        Assert.Equal(StatusColor.Amber, f.Severity);
+    }
 }

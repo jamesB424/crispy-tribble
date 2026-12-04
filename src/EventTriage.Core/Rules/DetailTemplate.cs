@@ -40,8 +40,7 @@ public static partial class DetailTemplate
             }
             else
             {
-                value = data.Get(key);
-                if (string.IsNullOrWhiteSpace(value)) value = MessageValue(message, CamelBoundary().Replace(key, " "));
+                value = Field(data, message, key);
             }
 
             if (m.Groups["fmt"].Success) value = ApplyFormat(m.Groups["fmt"].Value, value);
@@ -53,6 +52,13 @@ public static partial class DetailTemplate
 
         // If the event had none of the fields the template asks for, show nothing rather than "-: -".
         return total > 0 && found == 0 ? null : result;
+    }
+
+    /// <summary>A named EventData item, or the message line labelled with the same words ("FriendlyName" finds "Friendly Name : ...").</summary>
+    public static string? Field(EventData data, string? message, string key)
+    {
+        var value = data.Get(key);
+        return string.IsNullOrWhiteSpace(value) ? MessageValue(message, CamelBoundary().Replace(key, " ")) : value;
     }
 
     /// <summary>
