@@ -67,7 +67,7 @@ public sealed partial class MainViewModel : ObservableObject
     private string? _logWarning;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasResult))]
+    [NotifyPropertyChangedFor(nameof(HasResult), nameof(EventsTabText))]
     [NotifyCanExecuteChangedFor(nameof(CopySummaryCommand), nameof(ExportCsvCommand), nameof(ExportHtmlCommand), nameof(SaveBaselineCommand))]
     private TriageResult? _result;
 
@@ -114,6 +114,7 @@ public sealed partial class MainViewModel : ObservableObject
     private string _topIssuesLine = "Not scanned yet.";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusGlyph))]
     private StatusColor _overallStatus = StatusColor.Green;
 
     [ObservableProperty]
@@ -156,6 +157,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool HasResult => Result is not null;
 
+    public string EventsTabText => Result is null ? "Events" : $"Events ({Result.Events.Count})";
+
     partial void OnIsDarkModeChanged(bool value)
     {
         _ui.ApplyTheme(value);
@@ -167,7 +170,36 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnShowHarmlessChanged(bool value) => ApplyFilter();
 
-    partial void OnSearchTextChanged(string value) => _ = DebouncedFilterAsync();
+    partial void OnSearchTextChanged(string value)
+    {
+        if (!string.IsNullOrWhiteSpace(value)) SelectedTab = EventsTab;
+        _ = DebouncedFilterAsync();
+    }
+
+    public const int OverviewTab = 0, EventsTab = 1, MoreTab = 2;
+
+    /// <summary>0 Overview (status and problem cards), 1 Events (grouped list and detail), 2 Timeline and more.</summary>
+    [ObservableProperty]
+    private int _selectedTab;
+
+    /// <summary>Findings and the health checks that aren't fine, as icon cards for the Overview.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasProblemCards))]
+    private IReadOnlyList<ProblemCardViewModel> _problemCards = [];
+
+    public bool HasProblemCards => ProblemCards.Count > 0;
+
+    /// <summary>Big status icon: check mark, warning or error.</summary>
+    public string StatusGlyph => OverallStatus switch
+    {
+        StatusColor.Red => Glyphs.Error,
+        StatusColor.Amber => Glyphs.Warning,
+        _ => Glyphs.Ok,
+    };
+
+    /// <summary>"3 problems · 6 health checks OK · 41 events, last 24 hours".</summary>
+    [ObservableProperty]
+    private string _shortSummary = "Press Scan to check this computer.";
 
     /// <summary>Waits for a short pause in typing before refiltering large result sets.</summary>
     private async Task DebouncedFilterAsync()
@@ -289,6 +321,18 @@ public sealed partial class MainViewModel : ObservableObject
         TopIssuesLine = result.TopIssuesLine;
         Headline = PlainSummary.Headline(result);
         VerdictSentence = PlainSummary.Sentence(result);
+        ProblemCards = [
+            .. result.Findings.Select(f => new ProblemCardViewModel(f)),
+            .. result.Health.Where(h => h.Status is StatusColor.Red or StatusColor.Amber).OrderByDescending(h => h.Status).Select(h => new ProblemCardViewModel(h)),
+        ];
+        var okChecks = result.Health.Count(h => h.Status == StatusColor.Green);
+        var parts = new List<string>
+        {
+            ProblemCards.Count switch { 0 => "Nothing to fix", 1 => "1 thing to fix", var n => $"{n} things to fix" },
+        };
+        if (okChecks > 0) parts.Add($"{okChecks} health checks OK");
+        parts.Add($"{result.Events.Count} events, {result.Window.Label.ToLowerInvariant()}");
+        ShortSummary = string.Join("  \u00b7  ", parts);
         Health = result.Health.Select(h => new HealthItemViewModel(h)).ToList();
         CrashLines = BuildCrashLines(result);
         CrashHeader = result.Crashes is { } cr
@@ -526,6 +570,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (tile is null) return;
         tile.IsSelected = !tile.IsSelected;
+        if (tile.IsSelected) SelectedTab = EventsTab;
         ApplyFilter();
     }
 

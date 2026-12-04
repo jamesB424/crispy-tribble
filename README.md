@@ -27,8 +27,8 @@ Windows may say "Unknown publisher" because the exes aren't signed. To sign them
 
 1. Run `EventTriage.exe` on the PC (right-click > **Run as administrator** to include failed logons).
    It scans the last 24 hours straight away.
-2. Read the top of the window: a one-line verdict, then **What's wrong and what to do**.
-3. Click **Copy summary for ticket**, or **Export HTML** for a report you can send.
+2. Read the Overview: a big green, amber or red status, then a card for each problem. Click a card for the full fix.
+3. Click **Copy for ticket**, or **Export HTML** for a report you can send.
 
 To check another PC, type its name in the **Computer** box. To check lots of PCs at once, click **Several PCs...**.
 

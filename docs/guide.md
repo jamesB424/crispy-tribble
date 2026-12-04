@@ -19,10 +19,12 @@ testing. For the short version, see the [README](../README.md).
   each event (time, ID, level, flag, short message). Click an event for the full message and indented XML.
 - **Flags known culprits** from `rules.json` with a category badge, severity, plain-English explanation and
   extracted details (for 4625: account, logon type and source IP).
-- **Plain verdict first**: the window and the HTML report open with "Needs attention", "A few things to fix" or
-  "Looks healthy" and one sentence, then "What's wrong and what to do" (the findings, each with its fix), then any
-  health check that isn't fine. Categories with events are chips you can click to filter the list. The timeline,
-  crash, graphics and app crash panels, and the raw events, are collapsed until you open them.
+- **At a glance**: the window opens on **Overview**: a big green, amber or red status with one line under it, then a
+  card per problem (findings and health checks that aren't fine), each with an icon, a headline and the first step
+  of the fix. Click a card for the full explanation and fix. The areas with events are listed under "In the event
+  logs"; click one to see those events. **Events** has the grouped list and the full message and XML, and
+  **Timeline and more** has the timeline, app crashes, graphics and crash dump panels. The HTML report follows the
+  same order.
 - **Health checks** alongside the events: free space per drive, disk health (Storage/SMART), pending reboot, last
   Windows update, antivirus (Defender or a third-party product via Security Center) and uptime. Checks that need
   attention get a card with the fix, the fine ones are listed on one line, and there's a `Health:` block in the ticket summary, and part of
@@ -79,7 +81,7 @@ testing. For the short version, see the [README](../README.md).
   seen since, and health checks that changed colour), with an "Only show events since baseline" filter. The
   ticket summary includes the comparison. Baselines are saved per computer under
   `%LOCALAPPDATA%\EventTriage\baselines\`.
-- **Copy summary for ticket** (Ctrl+Shift+C): computer name, OS build, uptime, time window, and flagged issues with
+- **Copy for ticket** (Ctrl+Shift+C): computer name, OS build, uptime, time window, and flagged issues with
   counts and last-seen times, as plain text.
 - **Export** all results to CSV, or to a standalone HTML report (no scripts or external files).
 - **Runs without admin**. If not elevated, System/Application results are shown, a banner explains that Security
