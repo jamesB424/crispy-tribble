@@ -79,6 +79,34 @@ EventTriage.exe [--computer NAME] [--window 1h|24h|7d|30d] [--no-scan]
 
 The app scans the local machine for the last 24 hours on startup unless `--no-scan` is given.
 
+## Command-line mode (RMM and scripts)
+
+`EventTriageCli.exe` is a separate console exe with the same collection, rules and exports, and no window. Use it
+from an RMM script, a scheduled task, or PowerShell when you can't (or don't want to) remote in.
+
+```
+EventTriageCli.exe [-c NAME] [-w 1h|24h|7d|30d] [-f text|json|csv|html] [-o PATH] [-r rules.json]
+                   [--all-events] [--exit-zero] [-q]
+```
+
+- Default output is the same plain-text ticket summary as "Copy summary for ticket", on standard output.
+- `-f json` gives machine-readable results (`overall`, `categories` with issues and counts, `logs`, flagged
+  `events`; `--all-events` includes every event). `schemaVersion` is bumped only on breaking changes.
+- Progress and warnings go to standard error, so standard output stays clean. `-q` silences them.
+- **Exit codes:** `0` green, `1` amber, `2` red, `3` scan failed (e.g. remote unreachable), `4` bad arguments.
+  An RMM monitor can alert on exit code 2. Use `--exit-zero` if your tool treats any non-zero exit as a failure.
+- Run elevated (RMM agents usually run as SYSTEM) to include the Security log.
+
+```powershell
+# RMM script: attach the summary to the ticket and alert on red
+.\EventTriageCli.exe -q > summary.txt; if ($LASTEXITCODE -eq 2) { exit 1001 }
+# JSON for a dashboard
+.\EventTriageCli.exe -f json -w 7d -o C:\Temp\triage.json
+```
+
+Publish it with `dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-singlefile`
+(about 35 MB self-contained, plus `rules.json`). CI uploads it as the `EventTriageCli-win-x64` artifact.
+
 ## Permissions
 
 | What | Standard user | Administrator |
@@ -212,6 +240,7 @@ EventTriage.sln
 │  ├─ EventTriage.Core/         net8.0, no Windows APIs: models, rules.json loader, rule engine,
 │  │                            grouping/dashboard analysis, XPath query builder, ticket/CSV/HTML exporters
 │  ├─ EventTriage.Collection/   net8.0-windows: EventLogReader collector, elevation check/restart, machine info
+│  ├─ EventTriage.Cli/          console exe (EventTriageCli.exe) for scripts and RMM tools
 │  └─ EventTriage.App/          WPF app (MVVM): views, view models, themes, publish profile
 └─ tests/
    ├─ EventTriage.Tests/        xUnit tests for rule matching, parsing, grouping, queries and exports (any OS)

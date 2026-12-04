@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Console front end for scripts and RMM tools: same collection, rules and exporters as the WPF app. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <AssemblyName>EventTriageCli</AssemblyName>
+    <RootNamespace>EventTriage.Cli</RootNamespace>
+    <Description>EventTriage command-line mode</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EventTriage.Core\EventTriage.Core.csproj" />
+    <ProjectReference Include="..\EventTriage.Collection\EventTriage.Collection.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\EventTriage.Core\Rules\default-rules.json" Link="rules.json"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+</Project>

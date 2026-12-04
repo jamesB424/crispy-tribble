@@ -55,6 +55,10 @@ public sealed class TriageRule : EventMatcher
     [JsonPropertyName("explanation")]
     public string Explanation { get; set; } = "";
 
+    /// <summary>Optional suggested fix / next step, shown in the detail pane, ticket summary and reports.</summary>
+    [JsonPropertyName("fix")]
+    public string? Fix { get; set; }
+
     /// <summary>
     /// Optional detail template filled from the event's EventData, e.g.
     /// "Account {TargetDomainName}\\{TargetUserName}, logon type {LogonType|logonType}, from {IpAddress}".

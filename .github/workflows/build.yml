@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [ main, 'claude/**' ]
+    branches: [ main ]
   pull_request:
   workflow_dispatch:
 
@@ -58,6 +58,27 @@ jobs:
 
       - name: Publish single-file exe
         run: dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-singlefile
+
+      - name: Publish and run the command-line exe
+        shell: pwsh
+        run: |
+          dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-singlefile
+          $exe = "src/EventTriage.Cli/bin/Release/publish/win-x64/EventTriageCli.exe"
+          & $exe --format json --output cli.json --quiet
+          $code = $LASTEXITCODE
+          if ($code -gt 2) { throw "EventTriageCli failed with exit code $code" }
+          $r = Get-Content cli.json -Raw | ConvertFrom-Json
+          if (-not $r.computer -or -not $r.categories) { throw "JSON output is missing fields" }
+          $text = (& $exe --quiet --exit-zero | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $text -notmatch 'EventTriage summary') { throw "Text output check failed" }
+          & $exe --window 2h 2>$null
+          if ($LASTEXITCODE -ne 4) { throw "Bad arguments should exit 4, got $LASTEXITCODE" }
+          Write-Output "::notice title=CLI run::exit=$code overall=$($r.overall) flagged=$($r.flaggedCount) harmlessHidden=$($r.harmlessHidden) categories=$(@($r.categories).Count)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EventTriageCli-win-x64
+          path: src/EventTriage.Cli/bin/Release/publish/win-x64/
 
       - uses: actions/upload-artifact@v4
         with:
