@@ -127,6 +127,9 @@
                 <Button DockPanel.Dock="Left" Content="Cancel" Margin="6,0,0,0"
                         Command="{Binding ScanCancelCommand}"
                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}"/>
+                <Button DockPanel.Dock="Left" Content="Several PCs..." Margin="6,0,0,0"
+                        Command="{Binding OpenFleetCommand}"
+                        ToolTip="Scan a list of computers or an AD group and see them in one red/amber/green table"/>
 
                 <Button DockPanel.Dock="Right" Content="Save baseline" Margin="6,0,0,0" Command="{Binding SaveBaselineCommand}"
                         ToolTip="Remember this scan for this computer (e.g. right after a fix). Later scans show what happened since."/>
@@ -295,6 +298,36 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+
+                <!-- Timeline: boots, restarts, crashes, updates, driver installs -->
+                <Expander Margin="0,0,0,8" IsExpanded="False"
+                          Visibility="{Binding HasTimelineLines, Converter={StaticResource BoolToVisibility}}">
+                    <Expander.Header>
+                        <TextBlock Text="{Binding TimelineHeader}" Foreground="{DynamicResource Fg.Primary}"/>
+                    </Expander.Header>
+                    <ItemsControl ItemsSource="{Binding TimelineLines}" Margin="20,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" FontFamily="Consolas" Margin="0,1" Foreground="{DynamicResource Fg.Primary}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Expander>
+
+                <!-- App crashes grouped by program and faulting module -->
+                <Expander Margin="0,0,0,8" IsExpanded="False"
+                          Visibility="{Binding HasAppCrashLines, Converter={StaticResource BoolToVisibility}}">
+                    <Expander.Header>
+                        <TextBlock Text="{Binding AppCrashHeader}" Foreground="{DynamicResource Fg.Primary}"/>
+                    </Expander.Header>
+                    <ItemsControl ItemsSource="{Binding AppCrashLines}" Margin="20,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" Margin="0,1" Foreground="{DynamicResource Fg.Primary}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Expander>
 
                 <!-- Graphics: adapters, live dumps, AMD/NVIDIA logs -->
                 <Expander Margin="0,0,0,8" IsExpanded="False"

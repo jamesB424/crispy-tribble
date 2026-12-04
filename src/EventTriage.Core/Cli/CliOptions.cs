@@ -20,6 +20,17 @@ public sealed record CliOptions
     public string? BaselinePath { get; init; }
     public string? SaveBaselinePath { get; init; }
 
+    /// <summary>Multi-PC scan: names from --computers and --computers-file (the file is read by the CLI).</summary>
+    public IReadOnlyList<string> Computers { get; init; } = [];
+    public string? ComputersFile { get; init; }
+    public string? AdGroup { get; init; }
+    public int Parallel { get; init; } = 4;
+
+    /// <summary>Multi-PC scan: also save each computer's own HTML report into this folder.</summary>
+    public string? ReportsDir { get; init; }
+
+    public bool IsFleet => Computers.Count > 0 || ComputersFile is not null || AdGroup is not null;
+
     public const string Usage = """
         EventTriageCli - Windows event log triage for scripts and RMM tools
 
@@ -35,10 +46,19 @@ public sealed record CliOptions
               --save-baseline PATH  Save this scan as a baseline (e.g. right after a fix)
               --no-health         Skip the disk/update/antivirus health checks (faster)
               --exit-zero         Always exit 0 when the scan succeeds
+
+        Several computers (one red/amber/green table, worst first):
+              --computers A,B,C   Scan these computers
+              --computers-file F  Scan the computers listed in a text file (one per line, # for comments)
+              --ad-group NAME     Scan the computers in an AD group (nested groups included)
+              --parallel N        How many to scan at once (default 4)
+              --reports-dir DIR   Also save each computer's full HTML report in DIR (linked from the HTML table)
+          The table uses --format (text, csv, html or json) and --output like a single scan.
           -q, --quiet             No progress messages on standard error
           -h, --help              Show this help
 
         Exit codes: 0 green, 1 amber, 2 red, 3 scan failed (e.g. remote unreachable), 4 bad arguments.
+        For several computers the exit code is the worst one; a computer that can't be scanned counts as amber.
         """;
 
     /// <summary>Parses arguments. Returns null and sets <paramref name="error"/> if they are invalid.</summary>
@@ -106,6 +126,30 @@ public sealed record CliOptions
                     if (sb is null) { error = $"{arg} needs a file path."; return null; }
                     o = o with { SaveBaselinePath = sb };
                     break;
+                case "--computers":
+                    var list = Value();
+                    if (list is null) { error = $"{arg} needs computer names, e.g. PC01,PC02."; return null; }
+                    o = o with { Computers = [.. o.Computers, .. EventTriage.Core.Analysis.FleetReport.ParseComputerList(list)] };
+                    break;
+                case "--computers-file":
+                    var file = Value();
+                    if (file is null) { error = $"{arg} needs a file path."; return null; }
+                    o = o with { ComputersFile = file };
+                    break;
+                case "--ad-group":
+                    var group = Value();
+                    if (group is null) { error = $"{arg} needs a group name."; return null; }
+                    o = o with { AdGroup = group };
+                    break;
+                case "--parallel":
+                    if (!int.TryParse(Value(), out var n) || n < 1 || n > 32) { error = $"{arg} must be a number from 1 to 32."; return null; }
+                    o = o with { Parallel = n };
+                    break;
+                case "--reports-dir":
+                    var dir = Value();
+                    if (dir is null) { error = $"{arg} needs a folder path."; return null; }
+                    o = o with { ReportsDir = dir };
+                    break;
                 case "--no-health":
                     o = o with { SkipHealth = true };
                     break;
@@ -120,6 +164,8 @@ public sealed record CliOptions
                     return null;
             }
         }
+        if (o.IsFleet && o.ComputerName is not null) { error = "Use either --computer or --computers/--computers-file/--ad-group, not both."; return null; }
+        if (o.IsFleet && (o.BaselinePath is not null || o.SaveBaselinePath is not null)) { error = "Baselines work on one computer at a time."; return null; }
         return o;
     }
 

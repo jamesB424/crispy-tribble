@@ -34,7 +34,9 @@ public static class EventQueryBuilder
     /// OR any of <paramref name="eventIds"/> (so rule events logged as Warning, such as WHEA 19 or DNS 1014,
     /// are still collected).
     /// </summary>
-    public static string BuildStructuredQuery(string logName, TimeSpan window, IEnumerable<int>? levels, IEnumerable<int>? eventIds)
+    /// <param name="extraConditions">More System[] conditions, each its own select, e.g. "Provider[@Name='User32'] and (EventID=1074)".</param>
+    public static string BuildStructuredQuery(string logName, TimeSpan window, IEnumerable<int>? levels, IEnumerable<int>? eventIds,
+        IEnumerable<string>? extraConditions = null)
     {
         if (string.IsNullOrWhiteSpace(logName)) throw new ArgumentException("Log name is required.", nameof(logName));
 
@@ -45,6 +47,9 @@ public static class EventQueryBuilder
         var idList = eventIds?.Distinct().Order().ToList() ?? [];
         foreach (var chunk in idList.Chunk(MaxIdsPerSelect))
             selects.Add(BuildXPath(EventIdCondition(chunk), window));
+
+        foreach (var condition in extraConditions ?? [])
+            selects.Add(BuildXPath(condition, window));
 
         if (selects.Count == 0)
             throw new ArgumentException("A query needs at least one level or event ID.");

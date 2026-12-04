@@ -45,6 +45,13 @@ public static class JsonReportBuilder
             topIssues = result.TopIssuesLine,
             findings = result.Findings.Select(f => new { status = f.Severity.ToString(), title = f.Title, detail = f.Detail, fix = f.Fix, time = f.Time }),
             unmatchedTop = result.UnmatchedSummary(10),
+            timeline = result.Timeline.Select(t => new { time = t.Time, kind = t.Kind, text = t.Text, status = t.Status?.ToString(), count = t.Count, until = t.Until }),
+            appCrashes = result.AppCrashes.Select(g => new
+            {
+                app = g.App, crashes = g.Crashes, hangs = g.Hangs, last = g.Last, path = g.Path, versions = g.Versions,
+                modules = g.Modules.Select(mo => new { name = mo.Name, count = mo.Count, kind = mo.Kind }),
+                exceptions = g.Exceptions, fix = AppCrashAnalyzer.Fix(g),
+            }),
             flaggedCount = result.FlaggedCount,
             unmatchedCount = result.Events.Count(e => e.Flag is null),
             harmlessHidden = result.IgnoredEvents.Count,

@@ -80,4 +80,6 @@ internal sealed class FakeUi : IUiServices
     public bool SetClipboardText(string text) { Clipboard = text; return true; }
     public string? PickSaveFile(string title, string filter, string defaultFileName) => SavePaths.Count > 0 ? SavePaths.Dequeue() : null;
     public void ApplyTheme(bool dark) => ThemeManager.Apply(dark);
+    public List<EventTriage.App.ViewModels.FleetViewModel> Fleets { get; } = [];
+    public void ShowFleet(EventTriage.App.ViewModels.FleetViewModel viewModel) => Fleets.Add(viewModel);
 }

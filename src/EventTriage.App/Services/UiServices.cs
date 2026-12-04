@@ -44,6 +44,9 @@ public sealed class UiServices : IUiServices
 
     public void ApplyTheme(bool dark) => ThemeManager.Apply(dark);
 
+    public void ShowFleet(EventTriage.App.ViewModels.FleetViewModel viewModel) =>
+        new FleetWindow { DataContext = viewModel, Owner = Application.Current.MainWindow }.Show();
+
     public void OpenWithShell(string path)
     {
         try

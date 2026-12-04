@@ -16,6 +16,8 @@ public sealed record Finding(StatusColor Severity, string Title, string Detail, 
 public static class FindingsBuilder
 {
     public const string GpuCategory = "Display / drivers";
+    public const string HardwareCategory = "Hardware errors";
+    public const string DiskCategory = "Disk / storage";
 
     /// <summary>How far back from a crash to look for graphics trouble.</summary>
     public static readonly TimeSpan GpuLookback = TimeSpan.FromMinutes(60);
@@ -27,9 +29,14 @@ public static class FindingsBuilder
         var findings = new List<Finding>();
         var gpuEvents = events.Where(IsGpuEvent).OrderBy(e => e.TimeCreated).ToList();
         var liveDumps = gpu?.GraphicsLiveDumps.ToList() ?? [];
+        var hardware = events.Where(IsHardwareEvent).OrderBy(e => e.TimeCreated).ToList();
 
         foreach (var restart in Restarts(events).Take(maxRestarts))
-            findings.Add(DescribeRestart(restart, crashes, gpuEvents, liveDumps, gpu));
+            findings.Add(DescribeRestart(restart, crashes, gpuEvents, liveDumps, gpu, hardware));
+
+        if (HardwareTrouble(hardware) is { } hw) findings.Add(hw);
+        if (NetworkDrops(events) is { } net) findings.Add(net);
+        if (SlowBoot(events) is { } boot) findings.Add(boot);
 
         if (GpuTrouble(gpuEvents, liveDumps, gpu) is { } trouble) findings.Add(trouble);
         if (DriverChange(crashes, gpuEvents, liveDumps) is { } change) findings.Add(change);
@@ -38,6 +45,15 @@ public static class FindingsBuilder
     }
 
     public static bool IsGpuEvent(TriageEvent e) => e.Flag?.Rule.Category == GpuCategory;
+
+    /// <summary>
+    /// Hardware errors (WHEA, memory test, CPU throttling) and the serious disk events (bad blocks, predicted
+    /// failure, controller errors). Disk retries and resets of Medium severity and below are left out: on their
+    /// own they're too common to call a hardware fault.
+    /// </summary>
+    public static bool IsHardwareEvent(TriageEvent e) => e.Flag?.Rule is { } r &&
+        (r.Category == HardwareCategory && r.Severity >= RuleSeverity.Medium ||
+         r.Category == DiskCategory && r.Severity >= RuleSeverity.High && r.AllSources.Any(s => s.Equals("disk", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>One unclean restart: the Kernel-Power 41 logged at boot and the EventLog 6008 that goes with it.</summary>
     public sealed record Restart(TriageEvent? KernelPower, TriageEvent? Unexpected, DateTime? ShutdownTime, uint? Bugcheck)
@@ -91,7 +107,8 @@ public static class FindingsBuilder
         return null;
     }
 
-    private static Finding DescribeRestart(Restart r, CrashInsight? crashes, List<TriageEvent> gpuEvents, List<LiveDump> liveDumps, GpuInsight? gpu)
+    private static Finding DescribeRestart(Restart r, CrashInsight? crashes, List<TriageEvent> gpuEvents, List<LiveDump> liveDumps, GpuInsight? gpu,
+        List<TriageEvent> hardware)
     {
         var at = r.When;
         var dump = crashes?.Dumps.Where(d => (d.Time - at).Duration() <= TimeSpan.FromMinutes(15)).OrderBy(d => (d.Time - at).Duration()).FirstOrDefault();
@@ -101,6 +118,7 @@ public static class FindingsBuilder
         var gpuBefore = gpuEvents.Where(e => e.TimeCreated <= at.AddMinutes(1) && e.TimeCreated >= at - GpuLookback).ToList();
         var dumpsBefore = liveDumps.Where(d => d.Dump.Time <= at.AddMinutes(1) && d.Dump.Time >= at - GpuLookback).ToList();
         var gpuRelated = gpuBefore.Count > 0 || dumpsBefore.Count > 0 || (code is uint c && StopCodes.IsGraphics(c));
+        var hwBefore = hardware.Where(e => e.TimeCreated <= at.AddMinutes(1) && e.TimeCreated >= at - GpuLookback).ToList();
 
         var detail = new List<string>();
         var pieces = new List<string>();
@@ -110,6 +128,8 @@ public static class FindingsBuilder
         if (dump is not null) detail.Add($"Crash dump {dump.FileName}: {dump.StopText}. {dump.Stop.Meaning}");
         if (gpuBefore.Count > 0 || dumpsBefore.Count > 0)
             detail.Add("Graphics trouble in the hour before: " + GpuSummary(gpuBefore, dumpsBefore) + ".");
+        if (hwBefore.Count > 0)
+            detail.Add("Hardware errors in the hour before: " + EventSummary(hwBefore) + ".");
 
         string title, fix;
         var vendor = gpu?.PrimaryVendor ?? GpuVendor.Other;
@@ -118,11 +138,18 @@ public static class FindingsBuilder
             var stop = StopCodes.Lookup(code!.Value);
             title = $"Blue screen {stop.Name} (0x{code:X}) at {T(at)}";
             fix = stop.Fix;
+            if (hwBefore.Count > 0 && !gpuRelated)
+                fix = $"Hardware errors came first, so start there: {HardwareFix(hwBefore)} Then: {fix}";
         }
         else if (gpuRelated)
         {
             title = $"Hard reset at {T(at)} right after the graphics driver hung (no blue screen)";
             fix = GpuFix(vendor) + " A hard reset during a GPU hang also points at the power supply: check the PSU and its PCIe cables, especially if it happens in games.";
+        }
+        else if (hwBefore.Count > 0)
+        {
+            title = $"Hard reset at {T(at)} after hardware errors (no blue screen)";
+            fix = HardwareFix(hwBefore) + " If it keeps happening, also check the PSU: unstable power shows up as hardware errors too.";
         }
         else
         {
@@ -136,6 +163,129 @@ public static class FindingsBuilder
         }
         return new Finding(StatusColor.Red, title, string.Join(" ", detail), fix, at);
     }
+
+    /// <summary>One finding for all hardware errors in the window: what failed, how often, and the first fix to try.</summary>
+    private static Finding? HardwareTrouble(List<TriageEvent> hardware)
+    {
+        if (hardware.Count == 0) return null;
+        var worst = hardware.Max(e => e.Flag!.Rule.Severity);
+        var escalated = hardware.GroupBy(e => e.Flag!.Rule).Any(g => g.Key.EscalateAtCount is int n && g.Count() >= n);
+        var severity = worst >= RuleSeverity.High || escalated ? StatusColor.Red : StatusColor.Amber;
+        var kinds = hardware.GroupBy(e => e.Flag!.Rule.DisplayTitle).OrderByDescending(g => g.Max(e => e.Flag!.Rule.Severity)).ThenByDescending(g => g.Count()).ToList();
+        var title = kinds.Count == 1
+            ? $"{kinds[0].Key}: {kinds[0].Count()} in this window"
+            : $"Hardware errors: {hardware.Count} in this window ({string.Join(", ", kinds.Take(3).Select(k => k.Key.ToLowerInvariant()))})";
+        return new Finding(severity, title, EventSummary(hardware) + ".", HardwareFix(hardware), hardware.Max(e => e.TimeCreated));
+    }
+
+    /// <summary>Titles of the rules that mean "this PC lost the network".</summary>
+    public static readonly HashSet<string> NetworkDropTitles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Wi-Fi disconnected", "Network cable link down", "No address from DHCP", "IP address conflict",
+    };
+
+    /// <summary>Repeated drops (Wi-Fi, cable link, DHCP) rolled into one finding, so "the internet keeps going" has an answer.</summary>
+    private static Finding? NetworkDrops(IReadOnlyList<TriageEvent> events, int threshold = 5)
+    {
+        var drops = events.Where(e => e.Flag is { } f && NetworkDropTitles.Contains(f.Rule.DisplayTitle)).ToList();
+        if (drops.Count < threshold) return null;
+        var kinds = drops.GroupBy(e => e.Flag!.Rule.DisplayTitle).OrderByDescending(g => g.Count()).ToList();
+        var top = kinds[0];
+        var title = $"Network dropped {drops.Count} times ({string.Join(", ", kinds.Select(k => $"{k.Key.ToLowerInvariant()} x{k.Count()}"))})";
+        var days = Math.Max(1, (drops.Max(e => e.TimeCreated) - drops.Min(e => e.TimeCreated)).TotalDays);
+        var detail = EventSummary(drops) + $". About {drops.Count / days:0.#} a day over this window.";
+        return new Finding(drops.Count >= 20 ? StatusColor.Red : StatusColor.Amber, title, detail, top.First().Flag!.Rule.Fix, drops.Max(e => e.TimeCreated));
+    }
+
+    public const string BootCategory = "Slow boot / logon";
+
+    /// <summary>Milliseconds from a Diagnostics-Performance field ("93412" or "93412ms"), or null.</summary>
+    public static long? PerfMs(TriageEvent e, string key)
+    {
+        var v = DetailTemplate.Field(EventDataParser.Parse(e.Xml), e.Message, key)?.Trim();
+        if (v is null) return null;
+        if (v.EndsWith("ms", StringComparison.OrdinalIgnoreCase)) v = v[..^2].Trim();
+        return long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ms) ? ms : null;
+    }
+
+    /// <summary>
+    /// Slow startups with what slowed them: the apps, drivers, services and policies that Windows itself measured
+    /// as taking longer than usual, worst first.
+    /// </summary>
+    private static Finding? SlowBoot(IReadOnlyList<TriageEvent> events)
+    {
+        var boots = events.Where(e => e.EventId == 100 && e.Flag?.Rule.Category == BootCategory).OrderByDescending(e => e.TimeCreated).ToList();
+        var culprits = events.Where(e => e.Flag?.Rule.Category == BootCategory && e.EventId is >= 101 and <= 110).ToList();
+        if (boots.Count == 0 && culprits.Count < 3) return null;
+
+        var named = culprits
+            .Select(e => (Event: e, Name: DetailTemplate.Field(EventDataParser.Parse(e.Xml), e.Message, "FriendlyName") ?? DetailTemplate.Field(EventDataParser.Parse(e.Xml), e.Message, "Name") ?? e.Flag!.Rule.DisplayTitle,
+                Ms: PerfMs(e, "DegradationTime") ?? 0))
+            .GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (Name: g.Key, Rule: g.First().Event.Flag!.Rule, Count: g.Count(), Worst: g.Max(c => c.Ms)))
+            .OrderByDescending(c => c.Worst).ThenByDescending(c => c.Count)
+            .ToList();
+
+        string title;
+        var severity = StatusColor.Amber;
+        var detail = new List<string>();
+        if (boots.Count > 0)
+        {
+            var last = boots[0];
+            var total = PerfMs(last, "BootTime");
+            var main = PerfMs(last, "MainPathBootTime");
+            var post = PerfMs(last, "BootPostBootTime");
+            var avg = boots.Select(b => PerfMs(b, "BootTime")).Where(v => v is not null).Select(v => v!.Value).DefaultIfEmpty().Average();
+            title = $"Slow startup: {boots.Count} boot(s) over 2 minutes, latest {Ms(total)}";
+            detail.Add($"Latest on {T(last.TimeCreated)}: {Ms(total)} in total, desktop after {Ms(main)}, usable {Ms(post)} after that." +
+                       (boots.Count > 1 ? $" Average of the slow boots: {Ms((long)avg)}." : ""));
+            if (post is long p && main is long m && p > m)
+                detail.Add("Most of it is after the desktop appears, so startup apps and services are the place to look.");
+            else if (main is not null)
+                detail.Add("Most of it is before the desktop appears: drivers, services, Group Policy and the disk.");
+            if (total >= 300_000) severity = StatusColor.Red;
+        }
+        else
+        {
+            title = $"Startup slowed by {named.Count} app(s), driver(s) or service(s)";
+        }
+        if (named.Count > 0)
+            detail.Add("Slowed by: " + string.Join(", ", named.Take(5).Select(c => $"{c.Name} ({CulpritKind(c.Rule)}, up to +{Ms(c.Worst)}{(c.Count > 1 ? $", {c.Count} boots" : "")})")) + ".");
+
+        var fix = named.Count > 0
+            ? $"Start with {named[0].Name}: {named[0].Rule.Fix} Then check the disk: a hard drive or a failing SSD makes every boot slow."
+            : boots[0].Flag!.Rule.Fix ?? "";
+        var time = boots.Count > 0 ? boots[0].TimeCreated : culprits.Max(c => c.TimeCreated);
+        return new Finding(severity, title, string.Join(" ", detail), fix, time);
+    }
+
+    private static string CulpritKind(TriageRule r) => r.DisplayTitle switch
+    {
+        "App slowed startup" => "startup app",
+        "Driver slowed startup" => "driver",
+        "Service slowed startup" => "service",
+        "Group Policy slowed startup or logon" => "Group Policy",
+        _ => "Windows startup step",
+    };
+
+    private static string Ms(long? ms) => ms is long v ? DetailTemplate.Milliseconds(v.ToString(CultureInfo.InvariantCulture))! : "unknown";
+
+    /// <summary>The fix of the most severe hardware rule involved.</summary>
+    private static string HardwareFix(IReadOnlyList<TriageEvent> events) =>
+        events.OrderByDescending(e => e.Flag!.Rule.Severity).ThenByDescending(e => e.TimeCreated)
+            .Select(e => e.Flag!.Rule.Fix).FirstOrDefault(f => !string.IsNullOrWhiteSpace(f))
+        ?? "Update the BIOS, remove overclocks, and test RAM and storage.";
+
+    /// <summary>"Corrected PCIe error x12 (last 2026-01-02 10:00; Realtek device 10EC:8168)".</summary>
+    private static string EventSummary(IReadOnlyList<TriageEvent> events) =>
+        string.Join(", ", events.GroupBy(e => e.Flag!.Rule.DisplayTitle)
+            .OrderByDescending(g => g.Max(e => e.Flag!.Rule.Severity)).ThenByDescending(g => g.Count())
+            .Select(g =>
+            {
+                var detail = g.Select(e => e.Flag!.Details).Where(d => !string.IsNullOrWhiteSpace(d))
+                    .GroupBy(d => d!, StringComparer.OrdinalIgnoreCase).OrderByDescending(d => d.Count()).Select(d => d.Key).FirstOrDefault();
+                return $"{g.Key} x{g.Count()} (last {T(g.Max(e => e.TimeCreated))}{(detail is null ? "" : "; " + detail)})";
+            }));
 
     private static Finding? GpuTrouble(List<TriageEvent> gpuEvents, List<LiveDump> liveDumps, GpuInsight? gpu)
     {

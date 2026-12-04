@@ -8,7 +8,7 @@ namespace EventTriage.Core.Export;
 public static class TicketSummaryBuilder
 {
     public static string Build(TriageResult result, int maxDetailsPerIssue = 3, bool includeFixes = true,
-        EventTriage.Core.Baselines.BaselineComparison? comparison = null)
+        EventTriage.Core.Baselines.BaselineComparison? comparison = null, int maxTimeline = 15)
     {
         var sb = new StringBuilder();
         var m = result.Machine;
@@ -94,6 +94,24 @@ public static class TicketSummaryBuilder
                     sb.AppendLine($"      {line.Text}");
             }
             if (gpu.VendorLogs.Count > 4) sb.AppendLine($"  ...and {gpu.VendorLogs.Count - 4} more vendor log/dump files");
+            sb.AppendLine();
+        }
+
+        if (result.Timeline.Count > 0)
+        {
+            sb.AppendLine("Timeline (newest first):");
+            foreach (var t in result.Timeline.Take(maxTimeline))
+                sb.AppendLine($"  {Format.Timestamp(t.Time)}  {t.Kind,-18} {t.Text}" + (t.Count > 1 ? $" ({t.CountText})" : ""));
+            if (result.Timeline.Count > maxTimeline) sb.AppendLine($"  ...and {result.Timeline.Count - maxTimeline} earlier entries (see the HTML report)");
+            sb.AppendLine();
+        }
+
+        if (result.AppCrashes.Count > 0)
+        {
+            sb.AppendLine("App crashes and hangs (by program and faulting module):");
+            foreach (var g in result.AppCrashes.Take(6))
+                sb.AppendLine($"  {g.Text} (last {Format.Timestamp(g.Last)})");
+            if (result.AppCrashes.Count > 6) sb.AppendLine($"  ...and {result.AppCrashes.Count - 6} more program(s)");
             sb.AppendLine();
         }
 

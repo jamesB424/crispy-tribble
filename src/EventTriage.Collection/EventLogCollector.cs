@@ -11,6 +11,17 @@ namespace EventTriage.Collection;
 public sealed class EventLogCollector : IEventCollector
 {
     public static readonly string[] Logs = ["System", "Application", "Security"];
+
+    /// <summary>
+    /// The base logs plus any other log a rule names (e.g. WLAN-AutoConfig/Operational for Wi-Fi drops,
+    /// Diagnostics-Performance/Operational for slow boots). Extra logs are read for rule IDs only.
+    /// </summary>
+    public static IReadOnlyList<string> LogsFor(RuleEngine engine) =>
+        [.. Logs, .. engine.RuleSet.Rules.Select(r => r.Log).Where(l => !string.IsNullOrWhiteSpace(l))
+            .Select(l => l!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(l => !Logs.Contains(l, StringComparer.OrdinalIgnoreCase))];
+
+    private static bool IsExtraLog(string log) => !Logs.Contains(log, StringComparer.OrdinalIgnoreCase);
     private static readonly int[] ErrorLevels = [1, 2];
     private const int MaxConsecutiveReadFailures = 50;
 
@@ -30,11 +41,12 @@ public sealed class EventLogCollector : IEventCollector
         var events = new List<TriageEvent>();
         var statuses = new List<LogCollectionStatus>();
 
-        for (var i = 0; i < Logs.Length; i++)
+        var logs = LogsFor(request.Engine);
+        for (var i = 0; i < logs.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            var log = Logs[i];
-            var basePercent = 100.0 * i / Logs.Length;
+            var log = logs[i];
+            var basePercent = 100.0 * i / logs.Count;
 
             int[]? levels;
             IReadOnlyList<int> ids;
@@ -53,6 +65,11 @@ public sealed class EventLogCollector : IEventCollector
                     continue;
                 }
             }
+            else if (IsExtraLog(log))
+            {
+                levels = null; // operational logs are chatty; only the events rules ask for
+                ids = request.Engine.EventIdsForLog(log);
+            }
             else
             {
                 levels = ErrorLevels;
@@ -64,6 +81,8 @@ public sealed class EventLogCollector : IEventCollector
 
             progress?.Report(new CollectionProgress($"Reading {log} log...", events.Count, basePercent));
             var status = ReadLog(session, log, request, levels, ids, events, progress, basePercent, ct);
+            // A missing optional log (no Wi-Fi log on a server) isn't worth a note.
+            if (IsExtraLog(log) && status.Outcome == LogOutcome.NotFound) continue;
             statuses.Add(status);
         }
 
@@ -80,7 +99,9 @@ public sealed class EventLogCollector : IEventCollector
         var truncated = false;
         try
         {
-            var xml = EventQueryBuilder.BuildStructuredQuery(log, request.Window.Duration, levels, ids);
+            // Boots, shutdowns, installed updates, drivers and services are Information events: ask for them by provider.
+            var markers = log.Equals("System", StringComparison.OrdinalIgnoreCase) ? EventTriage.Core.Analysis.TimelineMarkers.SystemConditions : null;
+            var xml = EventQueryBuilder.BuildStructuredQuery(log, request.Window.Duration, levels, ids, markers);
             // Path is ignored for structured queries (they name the log), but passing it keeps errors readable.
             var query = new EventLogQuery(log, PathType.LogName, xml)
             {

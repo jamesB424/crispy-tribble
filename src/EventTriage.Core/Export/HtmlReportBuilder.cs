@@ -100,6 +100,29 @@ public static class HtmlReportBuilder
             }
         }
 
+        if (result.Timeline.Count > 0)
+        {
+            sb.AppendLine("<h2>Timeline</h2>");
+            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Time</th><th>What</th><th>Details</th><th>Repeats</th></tr></thead><tbody>");
+            foreach (var t in result.Timeline)
+            {
+                var badge = t.Status is StatusColor st ? $"<span class=\"badge {Css(st)}\">{H(t.Kind)}</span>" : H(t.Kind);
+                sb.AppendLine($"<tr><td class=\"nowrap\">{H(Format.Timestamp(t.Time))}</td><td class=\"nowrap\">{badge}</td><td>{H(t.Text)}</td><td class=\"nowrap\">{H(t.CountText)}</td></tr>");
+            }
+            sb.AppendLine("</tbody></table>");
+        }
+
+        if (result.AppCrashes.Count > 0)
+        {
+            sb.AppendLine("<h2>App crashes and hangs</h2>");
+            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Program</th><th>Crashes</th><th>Hangs</th><th>Last</th><th>Faulting modules</th><th>Exceptions</th><th>Suggested fix</th></tr></thead><tbody>");
+            foreach (var g in result.AppCrashes)
+                sb.AppendLine($"<tr><td>{H(g.App)}</td><td>{g.Crashes}</td><td>{g.Hangs}</td><td class=\"nowrap\">{H(Format.Timestamp(g.Last))}</td>" +
+                              $"<td>{string.Join("<br>", g.Modules.Take(4).Select(mo => $"{H(mo.Name)} x{mo.Count} <span class=\"small\">{H(mo.Kind)}</span>"))}</td>" +
+                              $"<td>{string.Join("<br>", g.Exceptions.Take(3).Select(H))}</td><td>{H(AppCrashAnalyzer.Fix(g))}</td></tr>");
+            sb.AppendLine("</tbody></table>");
+        }
+
         sb.AppendLine("<h2>Summary</h2><div class=\"tiles\">");
         foreach (var c in result.Categories)
         {

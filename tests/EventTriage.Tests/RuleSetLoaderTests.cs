@@ -10,7 +10,7 @@ public class RuleSetLoaderTests
     {
         var set = RuleSetLoader.LoadDefault();
         Assert.NotEmpty(set.Rules);
-        Assert.Equal(12, set.Categories.Count);
+        Assert.Equal(13, set.Categories.Count);
         Assert.Equal("Disk / storage", set.Categories[0]);
     }
 
