@@ -9,4 +9,7 @@ public interface IUiServices
 
     /// <summary>Copies text to the clipboard. Returns false if the clipboard was busy.</summary>
     bool SetClipboardText(string text);
+
+    /// <summary>Shows a Save As dialog. Returns the chosen path, or null if cancelled.</summary>
+    string? PickSaveFile(string title, string filter, string defaultFileName);
 }

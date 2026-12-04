@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using EventTriage.App.Services;
@@ -42,7 +43,7 @@ public sealed partial class MainViewModel : ObservableObject
     private TimeWindow _selectedWindow = TimeWindow.OneDay;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ReloadRulesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ReloadRulesCommand), nameof(CopySummaryCommand), nameof(ExportCsvCommand), nameof(ExportHtmlCommand))]
     private bool _isBusy;
 
     [ObservableProperty]
@@ -62,6 +63,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasResult))]
+    [NotifyCanExecuteChangedFor(nameof(CopySummaryCommand), nameof(ExportCsvCommand), nameof(ExportHtmlCommand))]
     private TriageResult? _result;
 
     [ObservableProperty]
@@ -279,6 +281,59 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (string.IsNullOrEmpty(text)) return;
         ProgressText = _ui.SetClipboardText(text) ? "Copied to clipboard." : "Clipboard is busy; try again.";
+    }
+
+    private bool CanExport() => Result is not null && !IsBusy;
+
+    /// <summary>Plain-text summary for a PSA ticket.</summary>
+    [RelayCommand(CanExecute = nameof(CanExport))]
+    private void CopySummary()
+    {
+        if (Result is null) return;
+        var text = TicketSummaryBuilder.Build(Result);
+        ProgressText = _ui.SetClipboardText(text)
+            ? "Summary copied. Paste it into the ticket."
+            : "Clipboard is busy; try again.";
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExport))]
+    private void ExportCsv()
+    {
+        if (Result is null) return;
+        var path = _ui.PickSaveFile("Export results to CSV", "CSV file (*.csv)|*.csv", DefaultExportName("csv"));
+        if (path is null) return;
+        Export(() => CsvExporter.Write(Result, path), path, open: false);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExport))]
+    private void ExportHtml()
+    {
+        if (Result is null) return;
+        var path = _ui.PickSaveFile("Export HTML report", "HTML report (*.html)|*.html", DefaultExportName("html"));
+        if (path is null) return;
+        Export(() => HtmlReportBuilder.Write(Result, path), path, open: true);
+    }
+
+    private void Export(Action write, string path, bool open)
+    {
+        try
+        {
+            write();
+            ProgressText = $"Saved {path}";
+            if (open) _ui.OpenWithShell(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _ui.ShowError("Export failed", $"Could not write {path}:\n{ex.Message}");
+        }
+    }
+
+    /// <summary>e.g. PC01-EventTriage-20261203-1405.csv</summary>
+    private string DefaultExportName(string extension)
+    {
+        var name = Result?.Machine.ComputerName ?? Environment.MachineName;
+        foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        return $"{name}-EventTriage-{DateTime.Now:yyyyMMdd-HHmm}.{extension}";
     }
 
     [RelayCommand]

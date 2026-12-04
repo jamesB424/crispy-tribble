@@ -85,6 +85,7 @@
     <Window.InputBindings>
         <KeyBinding Key="F5" Command="{Binding ScanCommand}"/>
         <KeyBinding Key="Escape" Command="{Binding ScanCancelCommand}"/>
+        <KeyBinding Key="C" Modifiers="Ctrl+Shift" Command="{Binding CopySummaryCommand}"/>
     </Window.InputBindings>
 
     <Grid>
@@ -114,6 +115,12 @@
                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}"/>
 
                 <TextBlock DockPanel.Dock="Right" Text="{Binding ElevationText}" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource Fg.Muted}"/>
+                <Button DockPanel.Dock="Right" Content="Export HTML" Margin="6,0,0,0" Command="{Binding ExportHtmlCommand}"
+                        ToolTip="Save a standalone HTML report"/>
+                <Button DockPanel.Dock="Right" Content="Export CSV" Margin="6,0,0,0" Command="{Binding ExportCsvCommand}"
+                        ToolTip="Save every event to a CSV file"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Copy summary for ticket" Margin="18,0,0,0"
+                        Command="{Binding CopySummaryCommand}" ToolTip="Copy a plain-text summary ready to paste into a PSA ticket (Ctrl+Shift+C)"/>
                 <Button DockPanel.Dock="Right" Content="Reload rules" Margin="6,0,0,0" Command="{Binding ReloadRulesCommand}"
                         ToolTip="Re-read rules.json and scan again"/>
                 <Button DockPanel.Dock="Right" Content="Edit rules" Margin="6,0,0,0" Command="{Binding OpenRulesFileCommand}"
