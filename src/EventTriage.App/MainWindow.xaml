@@ -103,7 +103,21 @@
             <DockPanel LastChildFill="False">
                 <TextBlock DockPanel.Dock="Left" Text="EventTriage" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,20,0"/>
 
-                <TextBlock DockPanel.Dock="Left" Text="Time window" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource Fg.Muted}"/>
+                <TextBlock DockPanel.Dock="Left" Text="Computer" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource Fg.Muted}"/>
+                <Grid DockPanel.Dock="Left" Width="170" VerticalAlignment="Center"
+                      ToolTip="Leave blank for this computer, or enter a domain computer name to query it remotely (needs admin rights there and the Remote Event Log Management firewall rules).">
+                    <TextBox x:Name="ComputerBox" Text="{Binding ComputerName, UpdateSourceTrigger=PropertyChanged}"
+                             IsEnabled="{Binding IsBusy, Converter={x:Static conv:InverseBoolConverter.Instance}}">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Enter" Command="{Binding ScanCommand}"/>
+                        </TextBox.InputBindings>
+                    </TextBox>
+                    <TextBlock Text="This computer" Margin="8,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                               Foreground="{DynamicResource Fg.Muted}" FontStyle="Italic"
+                               Visibility="{Binding ComputerName, Converter={StaticResource NullToVisibility}, ConverterParameter=Invert}"/>
+                </Grid>
+
+                <TextBlock DockPanel.Dock="Left" Text="Time window" VerticalAlignment="Center" Margin="14,0,6,0" Foreground="{DynamicResource Fg.Muted}"/>
                 <ComboBox x:Name="WindowBox" DockPanel.Dock="Left" Width="130" VerticalAlignment="Center"
                           ItemsSource="{Binding TimeWindows}" SelectedItem="{Binding SelectedWindow}" DisplayMemberPath="Label"
                           IsEnabled="{Binding IsBusy, Converter={x:Static conv:InverseBoolConverter.Instance}}"/>
@@ -114,17 +128,12 @@
                         Command="{Binding ScanCancelCommand}"
                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}"/>
 
-                <TextBlock DockPanel.Dock="Right" Text="{Binding ElevationText}" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource Fg.Muted}"/>
                 <Button DockPanel.Dock="Right" Content="Export HTML" Margin="6,0,0,0" Command="{Binding ExportHtmlCommand}"
                         ToolTip="Save a standalone HTML report"/>
                 <Button DockPanel.Dock="Right" Content="Export CSV" Margin="6,0,0,0" Command="{Binding ExportCsvCommand}"
                         ToolTip="Save every event to a CSV file"/>
                 <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Copy summary for ticket" Margin="18,0,0,0"
                         Command="{Binding CopySummaryCommand}" ToolTip="Copy a plain-text summary ready to paste into a PSA ticket (Ctrl+Shift+C)"/>
-                <Button DockPanel.Dock="Right" Content="Reload rules" Margin="6,0,0,0" Command="{Binding ReloadRulesCommand}"
-                        ToolTip="Re-read rules.json and scan again"/>
-                <Button DockPanel.Dock="Right" Content="Edit rules" Margin="6,0,0,0" Command="{Binding OpenRulesFileCommand}"
-                        ToolTip="{Binding RulesPath}"/>
             </DockPanel>
         </Border>
 
@@ -246,7 +255,18 @@
                             <Button Style="{StaticResource LinkButton}" Content="Expand all" Command="{Binding ExpandAllCommand}" Margin="0,0,10,0"/>
                             <Button Style="{StaticResource LinkButton}" Content="Collapse all" Command="{Binding CollapseAllCommand}"/>
                         </StackPanel>
-                        <TextBlock Text="Events by source" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" Margin="0"/>
+                        <TextBlock DockPanel.Dock="Left" Text="Events by source" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                        <CheckBox DockPanel.Dock="Right" Content="Flagged only" IsChecked="{Binding FlaggedOnly}" Margin="12,0,14,0"/>
+                        <Grid>
+                            <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxWidth="420" HorizontalAlignment="Stretch">
+                                <TextBox.InputBindings>
+                                    <KeyBinding Key="Escape" Command="{Binding ClearFiltersCommand}"/>
+                                </TextBox.InputBindings>
+                            </TextBox>
+                            <TextBlock Text="Search source, ID, message, account... (Ctrl+F)" Margin="8,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                       Foreground="{DynamicResource Fg.Muted}" FontStyle="Italic"
+                                       Visibility="{Binding SearchText, Converter={StaticResource NullToVisibility}, ConverterParameter=Invert}"/>
+                        </Grid>
                     </DockPanel>
 
                     <!-- Column headings for the group rows -->
@@ -418,7 +438,15 @@
         <!-- Status bar -->
         <Border Grid.Row="5" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="0,1,0,0" Padding="12,4">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Right" Text="{Binding ProgressText}" Foreground="{DynamicResource Fg.Muted}" Margin="12,0,0,0"/>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <TextBlock Text="{Binding ProgressText}" Foreground="{DynamicResource Fg.Muted}" Margin="12,0,16,0"/>
+                    <TextBlock Text="{Binding ElevationText}" Foreground="{DynamicResource Fg.Muted}" Margin="0,0,16,0"/>
+                    <Button Style="{StaticResource LinkButton}" Content="Edit rules" Command="{Binding OpenRulesFileCommand}" Margin="0,0,12,0"
+                            ToolTip="{Binding RulesPath}"/>
+                    <Button Style="{StaticResource LinkButton}" Content="Reload rules" Command="{Binding ReloadRulesCommand}" Margin="0,0,12,0"
+                            ToolTip="Re-read rules.json and scan again"/>
+                    <CheckBox Content="Dark mode" IsChecked="{Binding IsDarkMode}"/>
+                </StackPanel>
                 <TextBlock Text="{Binding StatusText}" Foreground="{DynamicResource Fg.Muted}" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
         </Border>

@@ -16,15 +16,19 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IEventCollector _collector;
     private readonly IUiServices _ui;
     private readonly string _rulesPath;
+    private readonly UserSettings _settings;
     private TriageAnalyzer _analyzer = null!;
+    private CancellationTokenSource? _searchDebounce;
     private Dictionary<TriageEvent, EventViewModel> _eventVms = new();
 
-    public MainViewModel(IEventCollector collector, IUiServices ui, string rulesPath, StartupOptions options)
+    public MainViewModel(IEventCollector collector, IUiServices ui, string rulesPath, StartupOptions options, UserSettings settings, bool isElevated)
     {
         _collector = collector;
         _ui = ui;
         _rulesPath = rulesPath;
-        IsElevated = ElevationService.IsElevated();
+        _settings = settings;
+        IsElevated = isElevated;
+        IsDarkMode = settings.DarkMode ?? false;
         ComputerName = options.ComputerName ?? "";
         SelectedWindow = options.Window;
         LoadRules();
@@ -90,7 +94,44 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private string? _emptyMessage = "Scanning starts automatically. Press Scan (F5) to run again.";
 
+    /// <summary>Free-text search across source, ID, level, message and flag text.</summary>
+    [ObservableProperty]
+    private string _searchText = "";
+
+    [ObservableProperty]
+    private bool _flaggedOnly;
+
+    [ObservableProperty]
+    private bool _isDarkMode;
+
     public bool HasResult => Result is not null;
+
+    partial void OnIsDarkModeChanged(bool value)
+    {
+        _ui.ApplyTheme(value);
+        _settings.DarkMode = value;
+        _settings.Save();
+    }
+
+    partial void OnFlaggedOnlyChanged(bool value) => ApplyFilter();
+
+    partial void OnSearchTextChanged(string value) => _ = DebouncedFilterAsync();
+
+    /// <summary>Waits for a short pause in typing before refiltering large result sets.</summary>
+    private async Task DebouncedFilterAsync()
+    {
+        _searchDebounce?.Cancel();
+        var cts = _searchDebounce = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(250, cts.Token);
+        }
+        catch (TaskCanceledException)
+        {
+            return;
+        }
+        ApplyFilter();
+    }
 
     /// <summary>Security is skipped locally without elevation; remote access depends on rights on that machine.</summary>
     public bool IsRemote => CollectionRequest.IsRemoteName(ComputerName);
@@ -227,8 +268,14 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Null when no filter is active.</summary>
     private Func<EventViewModel, bool>? BuildPredicate(HashSet<string> categories)
     {
-        if (categories.Count == 0) return null;
-        return e => e.Category is not null && categories.Contains(e.Category);
+        var terms = (SearchText ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var flaggedOnly = FlaggedOnly;
+        if (categories.Count == 0 && terms.Length == 0 && !flaggedOnly) return null;
+
+        return e =>
+            (!flaggedOnly || e.IsFlagged) &&
+            (categories.Count == 0 || (e.Category is not null && categories.Contains(e.Category))) &&
+            terms.All(e.Matches); // every word must match somewhere
     }
 
     private void OnEventSelected(EventViewModel e)
@@ -251,6 +298,9 @@ public sealed partial class MainViewModel : ObservableObject
     private void ClearFilters()
     {
         foreach (var t in Tiles) t.IsSelected = false;
+        _searchDebounce?.Cancel();
+        SearchText = "";
+        FlaggedOnly = false;
         ApplyFilter();
     }
 

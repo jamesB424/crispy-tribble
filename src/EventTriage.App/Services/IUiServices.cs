@@ -12,4 +12,6 @@ public interface IUiServices
 
     /// <summary>Shows a Save As dialog. Returns the chosen path, or null if cancelled.</summary>
     string? PickSaveFile(string title, string filter, string defaultFileName);
+
+    void ApplyTheme(bool dark);
 }

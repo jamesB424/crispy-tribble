@@ -14,7 +14,11 @@ public partial class App : Application
         DispatcherUnhandledException += OnUnhandledException;
 
         var options = StartupOptions.Parse(e.Args);
-        var viewModel = new MainViewModel(new EventLogCollector(), new UiServices(), AppPaths.RulesFile, options);
+        var settings = UserSettings.Load();
+        settings.DarkMode ??= ThemeManager.SystemPrefersDark();
+        ThemeManager.Apply(settings.DarkMode.Value);
+
+        var viewModel = new MainViewModel(new EventLogCollector(), new UiServices(), AppPaths.RulesFile, options, settings, ElevationService.IsElevated());
         var window = new MainWindow { DataContext = viewModel };
         MainWindow = window;
         window.Show();

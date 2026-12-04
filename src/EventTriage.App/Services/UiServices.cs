@@ -42,6 +42,8 @@ public sealed class UiServices : IUiServices
         return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;
     }
 
+    public void ApplyTheme(bool dark) => ThemeManager.Apply(dark);
+
     public void OpenWithShell(string path)
     {
         try
