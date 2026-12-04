@@ -1,3 +1,4 @@
+using EventTriage.Core.Health;
 using EventTriage.Core.Models;
 
 namespace EventTriage.Core.Analysis;
@@ -33,6 +34,18 @@ public sealed class TriageResult
 
     public required string TopIssuesLine { get; init; }
 
+    /// <summary>Machine health checks (free space, SMART, pending reboot...). Empty if not collected.</summary>
+    public IReadOnlyList<HealthCheck> Health { get; init; } = [];
+
     public int FlaggedCount => Events.Count(e => e.Flag is not null);
-    public StatusColor OverallStatus => Categories.Count == 0 ? StatusColor.Green : Categories.Max(c => c.Status);
+
+    /// <summary>Worst of the event categories and the known health checks.</summary>
+    public StatusColor OverallStatus
+    {
+        get
+        {
+            var events = Categories.Count == 0 ? StatusColor.Green : Categories.Max(c => c.Status);
+            return HealthEvaluator.Worst(Health) is StatusColor h && h > events ? h : events;
+        }
+    }
 }

@@ -36,6 +36,18 @@ public static class HtmlReportBuilder
 
         sb.AppendLine($"<p class=\"top {Css(result.OverallStatus)}\">{H(result.TopIssuesLine)}</p>");
 
+        if (result.Health.Count > 0)
+        {
+            sb.AppendLine("<h2>Health</h2>");
+            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Check</th><th>Status</th><th>Result</th><th>Details</th><th>Suggested fix</th></tr></thead><tbody>");
+            foreach (var h in result.Health)
+            {
+                var css = h.Status is StatusColor st ? Css(st) : "";
+                sb.AppendLine($"<tr><td>{H(h.Name)}</td><td><span class=\"badge {css}\">{H(h.StatusWord)}</span></td><td>{H(h.Value)}</td><td>{H(h.Detail)}</td><td>{H(h.Fix)}</td></tr>");
+            }
+            sb.AppendLine("</tbody></table>");
+        }
+
         sb.AppendLine("<h2>Summary</h2><div class=\"tiles\">");
         foreach (var c in result.Categories)
         {

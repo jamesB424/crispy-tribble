@@ -16,6 +16,7 @@ public sealed record CliOptions
     public bool ExitZero { get; init; }
     public bool Quiet { get; init; }
     public bool ShowHelp { get; init; }
+    public bool SkipHealth { get; init; }
 
     public const string Usage = """
         EventTriageCli - Windows event log triage for scripts and RMM tools
@@ -28,6 +29,7 @@ public sealed record CliOptions
           -o, --output PATH       Write to a file instead of standard output
           -r, --rules PATH        rules.json to use (default: next to the exe, else built-in rules)
               --all-events        JSON: include every event, not just flagged ones
+              --no-health         Skip the disk/update/antivirus health checks (faster)
               --exit-zero         Always exit 0 when the scan succeeds
           -q, --quiet             No progress messages on standard error
           -h, --help              Show this help
@@ -89,6 +91,9 @@ public sealed record CliOptions
                     break;
                 case "--all-events":
                     o = o with { IncludeAllEvents = true };
+                    break;
+                case "--no-health":
+                    o = o with { SkipHealth = true };
                     break;
                 case "--exit-zero":
                     o = o with { ExitZero = true };

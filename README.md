@@ -27,6 +27,10 @@ Built with C# / WPF on .NET 8, MVVM (CommunityToolkit.Mvvm), and `System.Diagnos
   extracted details (for 4625: account, logon type and source IP).
 - **Dashboard**: one red/amber/green tile per category with counts and last-seen time (click a tile to filter),
   and a one-line "Top issues" summary.
+- **Health checks** alongside the events: free space per drive, disk health (Storage/SMART), pending reboot, last
+  Windows update, antivirus (Defender or a third-party product via Security Center) and uptime. Each is a coloured
+  chip on the dashboard (hover for details and a suggested fix), a `Health:` block in the ticket summary, and part of
+  the overall red/amber/green.
 - **Copy summary for ticket** (Ctrl+Shift+C): computer name, OS build, uptime, time window, and flagged issues with
   counts and last-seen times, as plain text.
 - **Export** all results to CSV, or to a standalone HTML report (no scripts or external files).
@@ -106,6 +110,21 @@ EventTriageCli.exe [-c NAME] [-w 1h|24h|7d|30d] [-f text|json|csv|html] [-o PATH
 
 Publish it with `dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-singlefile`
 (about 35 MB self-contained, plus `rules.json`). CI uploads it as the `EventTriageCli-win-x64` artifact.
+
+## Health check thresholds
+
+| Check | Amber | Red | Source |
+|---|---|---|---|
+| Free space (each fixed drive) | under 15% or 15 GB | under 5% or 5 GB | `Win32_LogicalDisk` |
+| Disk health | a disk reports Warning | Unhealthy, or SMART predicts failure | `MSFT_PhysicalDisk`, `MSStorageDriver_FailurePredictStatus` (admin) |
+| Pending reboot | Windows servicing, Windows Update or computer rename pending | | registry (pending file renames alone are shown but stay green) |
+| Last Windows update | over 35 days | over 60 days | `Win32_QuickFixEngineering` |
+| Antivirus | signatures over 3 days old | over 7 days, or no active antivirus | `MSFT_MpComputerStatus`, `SecurityCenter2` |
+| Uptime | over 30 days | over 90 days | |
+
+A check that can't run (access denied, class missing on that Windows edition, Remote Registry off for a remote
+scan) shows as grey "Unknown" with the reason and never changes the overall colour. `EventTriageCli --no-health`
+skips them.
 
 ## Permissions
 

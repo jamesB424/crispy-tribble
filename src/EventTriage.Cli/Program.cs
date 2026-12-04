@@ -73,9 +73,15 @@ public static class Program
                 lastLine = p.Message;
             });
 
+            var healthTask = options.SkipHealth
+                ? Task.FromResult<IReadOnlyList<EventTriage.Core.Health.HealthCheck>>([])
+                : Task.Run(async () => HealthCollector.Collect(options.ComputerName, (await machineTask).Uptime, cts.Token));
+
             var collected = await new EventLogCollector().CollectAsync(request, options.Quiet ? null : progress, cts.Token);
             var machine = await machineTask;
-            var result = new TriageAnalyzer(engine).Analyze(collected.Events, machine, options.Window, DateTime.Now, elevated, collected.LogStatuses);
+            if (!options.SkipHealth) Info("  Checking disk, update and antivirus health...");
+            var health = await healthTask;
+            var result = new TriageAnalyzer(engine).Analyze(collected.Events, machine, options.Window, DateTime.Now, elevated, collected.LogStatuses, health);
 
             var output = options.Format switch
             {

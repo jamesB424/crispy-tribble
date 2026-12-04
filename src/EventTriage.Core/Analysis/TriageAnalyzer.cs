@@ -14,7 +14,8 @@ public sealed class TriageAnalyzer(RuleEngine engine)
         TimeWindow window,
         DateTime collectedAt,
         bool isElevated = false,
-        IReadOnlyList<LogCollectionStatus>? logStatuses = null)
+        IReadOnlyList<LogCollectionStatus>? logStatuses = null,
+        IReadOnlyList<EventTriage.Core.Health.HealthCheck>? health = null)
     {
         var events = new List<TriageEvent>();
         var ignored = new List<TriageEvent>();
@@ -54,7 +55,8 @@ public sealed class TriageAnalyzer(RuleEngine engine)
             GroupsIncludingIgnored = ignored.Count == 0 ? groups : BuildGroups(events.Concat(ignored)),
             Categories = categories,
             LogStatuses = logStatuses ?? [],
-            TopIssuesLine = BuildTopIssuesLine(categories),
+            Health = health ?? [],
+            TopIssuesLine = BuildTopIssuesLine(categories, health ?? []),
         };
     }
 
@@ -122,15 +124,19 @@ public sealed class TriageAnalyzer(RuleEngine engine)
         _ => StatusColor.Amber,
     };
 
-    /// <summary>e.g. "Top issues: Blue screen (BSOD) x2, Bad block on disk x14, Failed logon x37".</summary>
-    public static string BuildTopIssuesLine(IReadOnlyList<CategorySummary> categories, int max = 3)
+    /// <summary>
+    /// e.g. "Top issues: Free space C: 3% free, Blue screen (BSOD) x2, Bad block on disk x14".
+    /// Red health checks come first, then event issues by severity and count.
+    /// </summary>
+    public static string BuildTopIssuesLine(IReadOnlyList<CategorySummary> categories, IReadOnlyList<EventTriage.Core.Health.HealthCheck>? health = null, int max = 3)
     {
-        var top = categories
+        var redHealth = (health ?? []).Where(h => h.Status == StatusColor.Red).Select(h => h.Text);
+        var top = redHealth.Concat(categories
             .SelectMany(c => c.Issues)
             .OrderByDescending(i => i.EffectiveSeverity)
             .ThenByDescending(i => i.Count)
+            .Select(i => $"{i.Title} x{i.Count}"))
             .Take(max)
-            .Select(i => $"{i.Title} x{i.Count}")
             .ToList();
 
         return top.Count == 0

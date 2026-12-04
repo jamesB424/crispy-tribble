@@ -217,6 +217,44 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
+                <!-- Health chips -->
+                <ItemsControl ItemsSource="{Binding Health}" Margin="0,0,0,8">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:HealthItemViewModel}">
+                            <Border Background="{DynamicResource Bg.Control}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="1"
+                                    CornerRadius="12" Padding="8,3,10,3" Margin="0,0,6,6" ToolTip="{Binding ToolTipText}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="9" Height="9" Margin="0,0,6,0" VerticalAlignment="Center">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="{DynamicResource Status.Green}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Status}" Value="{x:Static models:StatusColor.Amber}">
+                                                        <Setter Property="Fill" Value="{DynamicResource Status.Amber}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Status}" Value="{x:Static models:StatusColor.Red}">
+                                                        <Setter Property="Fill" Value="{DynamicResource Status.Red}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsUnknown}" Value="True">
+                                                        <Setter Property="Fill" Value="{DynamicResource Fg.Muted}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                    <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Fg.Muted}" Margin="0,0,5,0" FontSize="12"/>
+                                    <TextBlock Text="{Binding Value}" FontSize="12" FontWeight="SemiBold"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Clear filter" Margin="12,0,0,0" VerticalAlignment="Center"
                             Command="{Binding ClearFiltersCommand}" Visibility="{Binding IsFiltered, Converter={StaticResource BoolToVisibility}}"/>

@@ -21,6 +21,21 @@ public static class TicketSummaryBuilder
         sb.AppendLine($"Overall:     {StatusWord(result.OverallStatus)}. {result.TopIssuesLine}");
         sb.AppendLine();
 
+        if (result.Health.Count > 0)
+        {
+            sb.AppendLine("Health:");
+            foreach (var h in result.Health)
+            {
+                sb.AppendLine($"  [{h.StatusWord.ToUpperInvariant()}] {h.Text}");
+                if (h.Status is StatusColor.Red or StatusColor.Amber)
+                {
+                    if (!string.IsNullOrWhiteSpace(h.Detail)) sb.AppendLine($"      {h.Detail}");
+                    if (includeFixes && !string.IsNullOrWhiteSpace(h.Fix)) sb.AppendLine($"      Fix: {h.Fix}");
+                }
+            }
+            sb.AppendLine();
+        }
+
         var hits = result.Categories.Where(c => c.Count > 0).ToList();
         if (hits.Count == 0)
         {

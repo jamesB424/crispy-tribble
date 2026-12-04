@@ -77,6 +77,9 @@ public sealed partial class MainViewModel : ObservableObject
     private ObservableCollection<GroupViewModel> _groups = [];
 
     [ObservableProperty]
+    private IReadOnlyList<HealthItemViewModel> _health = [];
+
+    [ObservableProperty]
     private EventViewModel? _selectedEvent;
 
     [ObservableProperty]
@@ -191,11 +194,20 @@ public sealed partial class MainViewModel : ObservableObject
                 ? MachineInfoProvider.GetRemote(computer!)
                 : MachineInfoProvider.GetLocal(), ct);
 
+            // Health checks (WMI/registry) run alongside event collection.
+            var healthTask = Task.Run(async () =>
+            {
+                var m = await machineTask;
+                return HealthCollector.Collect(computer, m.Uptime, ct);
+            }, ct);
+
             var collected = await _collector.CollectAsync(request, progress, ct);
             var machine = await machineTask;
+            ProgressText = "Checking disk, update and antivirus health...";
+            var health = await healthTask;
             ProgressText = "Analysing...";
             var analyzer = _analyzer;
-            var result = await Task.Run(() => analyzer.Analyze(collected.Events, machine, window, DateTime.Now, IsElevated, collected.LogStatuses), ct);
+            var result = await Task.Run(() => analyzer.Analyze(collected.Events, machine, window, DateTime.Now, IsElevated, collected.LogStatuses, health), ct);
             ApplyResult(result);
             ProgressText = $"Scan finished at {DateTime.Now:HH:mm:ss}.";
         }
@@ -228,6 +240,7 @@ public sealed partial class MainViewModel : ObservableObject
         ShowHarmlessText = $"Show harmless ({result.IgnoredEvents.Count})";
         Tiles = new ObservableCollection<CategoryTileViewModel>(result.Categories.Select(c => new CategoryTileViewModel(c)));
         TopIssuesLine = result.TopIssuesLine;
+        Health = result.Health.Select(h => new HealthItemViewModel(h)).ToList();
         OverallStatus = result.OverallStatus;
         SelectedEvent = null;
 

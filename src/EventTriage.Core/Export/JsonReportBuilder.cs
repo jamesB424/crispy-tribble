@@ -63,6 +63,14 @@ public static class JsonReportBuilder
                     details = i.TopDetails.Select(d => new { text = d.Detail, count = d.Count }),
                 }),
             }),
+            health = result.Health.Select(h => new
+            {
+                name = h.Name,
+                status = h.StatusWord,
+                value = h.Value,
+                detail = h.Detail,
+                fix = h.Fix,
+            }),
             logs = result.LogStatuses.Select(s => new
             {
                 log = s.LogName,
