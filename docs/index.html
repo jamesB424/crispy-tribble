@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EventTriage: what's wrong with this PC?</title>
+<meta name="description" content="EventTriage is a free, open-source Windows tool that reads the event logs and tells you in plain English what is wrong with a PC.">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1d2430; --muted: #5b6575; --line: #e3e7ee;
+    --card: #f6f8fb; --accent: #1f6feb; --accent-fg: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f141b; --fg: #e6eaf0; --muted: #9aa5b5; --line: #273040;
+      --card: #161d27; --accent: #4c8dff; --accent-fg: #0f141b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 17px/1.6 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 0 20px; }
+  header { border-bottom: 1px solid var(--line); }
+  header .wrap { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+  header a.brand { font-weight: 700; font-size: 19px; color: var(--fg); text-decoration: none; }
+  nav a { margin-left: 18px; color: var(--muted); text-decoration: none; font-size: 15px; }
+  nav a:hover { color: var(--fg); }
+  a { color: var(--accent); }
+  .hero { padding: 56px 0 32px; text-align: center; }
+  .hero h1 { font-size: 42px; line-height: 1.15; margin: 0 0 14px; }
+  .hero p { font-size: 20px; color: var(--muted); max-width: 680px; margin: 0 auto 28px; }
+  .buttons a {
+    display: inline-block; margin: 6px; padding: 12px 22px; border-radius: 8px;
+    font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--fg);
+  }
+  .buttons a.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .small { font-size: 14px; color: var(--muted); }
+  figure { margin: 32px 0; }
+  figure img {
+    width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 6px 24px rgba(0,0,0,.08);
+  }
+  figcaption { text-align: center; font-size: 14px; color: var(--muted); margin-top: 8px; }
+  .shot-dark { display: none; }
+  @media (prefers-color-scheme: dark) { .shot-light { display: none; } .shot-dark { display: block; } }
+  section { padding: 28px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 28px; margin: 0 0 16px; }
+  h3 { font-size: 18px; margin: 0 0 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  ul { padding-left: 22px; }
+  li { margin: 4px 0; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 15px; background: var(--card); padding: 1px 5px; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  footer { border-top: 1px solid var(--line); padding: 24px 0 40px; font-size: 14px; color: var(--muted); }
+  @media (max-width: 600px) { .hero h1 { font-size: 32px; } nav { display: none; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="brand" href="./">EventTriage</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#download">Download</a>
+      <a href="#code-signing-policy">Code signing policy</a>
+      <a href="https://github.com/jamesB424/crispy-tribble">Source</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="hero">
+    <h1>What's wrong with this PC?</h1>
+    <p>EventTriage reads the Windows event logs, groups the errors, and tells you in plain English which ones matter
+      and what to do about them. Free and open source.</p>
+    <div class="buttons">
+      <a class="primary" href="https://github.com/jamesB424/crispy-tribble/releases/latest">Download the latest release</a>
+      <a href="https://github.com/jamesB424/crispy-tribble">View the source on GitHub</a>
+    </div>
+    <p class="small">Windows 10 or 11 (or Server 2016 and later), 64-bit. MIT license.</p>
+  </div>
+
+  <figure>
+    <img class="shot-light" src="screenshots/main-light.png" width="1542" height="1123"
+         alt="EventTriage main window after a scan, showing a dashboard of categories and grouped events">
+    <img class="shot-dark" src="screenshots/main-dark.png" width="1542" height="1123"
+         alt="EventTriage main window in dark mode">
+    <figcaption>The main window after a scan.</figcaption>
+  </figure>
+
+  <section id="features">
+    <h2>What it does</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Reads the logs for you</h3>
+        <p>Pulls recent Critical and Error events from the System and Application logs, failed logons and
+          lockouts from the Security log, and anything else a rule asks for. Last hour, day, week or month.</p>
+      </div>
+      <div class="card">
+        <h3>Flags the known culprits</h3>
+        <p>Disk, blue screen, hardware (WHEA), logon, service, app crash, DNS, network and Group Policy problems,
+          each with a plain-English explanation and a suggested fix. Known-harmless noise is hidden.</p>
+      </div>
+      <div class="card">
+        <h3>Joins the dots</h3>
+        <p>Pairs up unexpected restarts with their cause ("Hard reset right after the graphics driver hung"),
+          spots programs that keep crashing, and names what slowed down startup.</p>
+      </div>
+      <div class="card">
+        <h3>Health checks</h3>
+        <p>Free disk space, disk health, pending reboot, last Windows update, antivirus status and uptime,
+          shown as red, amber or green.</p>
+      </div>
+      <div class="card">
+        <h3>Ticket-ready summary</h3>
+        <p>One click copies a clean summary to paste into a ticket. Export to HTML or CSV, or save a baseline
+          and compare later to see if a fix held.</p>
+      </div>
+      <div class="card">
+        <h3>Command line and several PCs</h3>
+        <p><code>EventTriageCli.exe</code> runs from scripts and RMM tools, and can scan a list of computers
+          or an Active Directory group into one table.</p>
+      </div>
+    </div>
+
+    <figure>
+      <img src="screenshots/fleet.png" width="1506" height="865"
+           alt="Several PCs scanned at once, one row per computer">
+      <figcaption>Several PCs in one table.</figcaption>
+    </figure>
+  </section>
+
+  <section id="download">
+    <h2>Download</h2>
+    <p>Every release is built from the public source by GitHub Actions and published on the
+      <a href="https://github.com/jamesB424/crispy-tribble/releases">GitHub Releases page</a>.
+      There is nothing to install: unzip and run.</p>
+    <ul>
+      <li><a href="https://github.com/jamesB424/crispy-tribble/releases/latest">Latest release</a>:
+        <code>EventTriage-&lt;version&gt;-win-x64.zip</code> has the app, the command-line tool and the rules file,
+        self-contained.</li>
+      <li>The <code>-small</code> zip is the same thing at a few MB per file, for PCs that already have the
+        .NET 8 Desktop Runtime.</li>
+      <li>Just the app: <a href="https://github.com/jamesB424/crispy-tribble/releases/latest/download/EventTriage.exe">EventTriage.exe</a>.</li>
+    </ul>
+    <p>EventTriage runs as a normal user and never forces admin rights. Reading the Security log needs
+      administrator, and the app offers a "Restart as administrator" button when that's the case.</p>
+    <p>See the <a href="#code-signing-policy">code signing policy</a> for how release files are signed.</p>
+  </section>
+
+  <section id="code-signing-policy">
+    <h2>Code signing policy</h2>
+    <p>Free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>,
+      certificate by <a href="https://signpath.org">SignPath Foundation</a>.</p>
+    <p>Only files built by this project's GitHub Actions release workflow, from the source code in the
+      <a href="https://github.com/jamesB424/crispy-tribble">public repository</a>, are signed. Each signing
+      request is approved by hand before it is signed.</p>
+
+    <h3>Team roles</h3>
+    <table>
+      <tr><th>Role</th><th>Who</th><th>What they do</th></tr>
+      <tr><td>Committers and reviewers</td>
+          <td><a href="https://github.com/jamesB424">jamesB424</a></td>
+          <td>Change the source code and review every outside contribution before it is merged.</td></tr>
+      <tr><td>Approvers</td>
+          <td><a href="https://github.com/jamesB424">jamesB424</a></td>
+          <td>Approve each signing request.</td></tr>
+    </table>
+
+    <h3 style="margin-top:20px">Privacy policy</h3>
+    <p>This program will not transfer any information to other networked systems unless specifically requested
+      by the user or the person installing or operating it. It reads event logs on the computer it runs on and,
+      only when you ask it to scan other computers, on those computers. Results stay on your PC unless you
+      copy or export them yourself. There is no telemetry, no update check and no account.</p>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    EventTriage is open source under the
+    <a href="https://github.com/jamesB424/crispy-tribble/blob/main/LICENSE">MIT license</a>.
+    Source: <a href="https://github.com/jamesB424/crispy-tribble">github.com/jamesB424/crispy-tribble</a>.
+    Report a problem: <a href="https://github.com/jamesB424/crispy-tribble/issues">GitHub Issues</a>.
+  </div>
+</footer>
+
+</body>
+</html>
