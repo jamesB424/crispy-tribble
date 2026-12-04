@@ -97,6 +97,15 @@ public static class TicketSummaryBuilder
             sb.AppendLine();
         }
 
+        if (result.AppCrashes.Count > 0)
+        {
+            sb.AppendLine("App crashes and hangs (by program and faulting module):");
+            foreach (var g in result.AppCrashes.Take(6))
+                sb.AppendLine($"  {g.Text} (last {Format.Timestamp(g.Last)})");
+            if (result.AppCrashes.Count > 6) sb.AppendLine($"  ...and {result.AppCrashes.Count - 6} more program(s)");
+            sb.AppendLine();
+        }
+
         var hits = result.Categories.Where(c => c.Count > 0).ToList();
         if (hits.Count == 0)
         {

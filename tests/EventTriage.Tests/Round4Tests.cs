@@ -132,4 +132,66 @@ public class Round4Tests
     [InlineData("5203ms", "5.2 s")]
     [InlineData("183400", "183 s")]
     public void Milliseconds_format(string raw, string expected) => Assert.Equal(expected, DetailTemplate.Milliseconds(raw));
+
+    // ---- app crash detail ----
+
+    private static TriageEvent AppError(string app, string module, string code = "0xc0000005", DateTime? at = null, string version = "120.0.1") =>
+        TestData.Event("Application Error", 1000, log: "Application", time: at ?? Now,
+            xml: TestData.Xml("Application Error", 1000,
+                [(null, app), (null, version), (null, "65a0b1c2"), (null, module), (null, "31.0.15.5222"), (null, "65a0b1c2"), (null, code), (null, "0x1234"), (null, "0x1f0"),
+                 (null, "0x01da"), (null, $"C:\\Program Files\\App\\{app}"), (null, $"C:\\Windows\\System32\\{module}"), (null, "guid"), (null, ""), (null, "")]));
+
+    private static TriageEvent AppHang(string app) =>
+        TestData.Event("Application Hang", 1002, log: "Application", time: Now,
+            xml: TestData.Xml("Application Hang", 1002, [(null, app), (null, "1.0"), (null, "1a2b"), (null, "0"), (null, "0"), (null, $"C:\\Apps\\{app}")]));
+
+    [Fact]
+    public void App_crashes_group_by_program_and_module_and_name_the_driver()
+    {
+        var result = Analyze(null, null,
+            AppError("chrome.exe", "nvwgf2umx.dll", at: Now.AddHours(-1)), AppError("chrome.exe", "nvwgf2umx.dll", at: Now.AddHours(-2)),
+            AppError("chrome.exe", "nvwgf2umx.dll"), AppError("chrome.exe", "ntdll.dll", "0xc0000374"),
+            AppHang("chrome.exe"), AppError("notepad.exe", "notepad.exe"));
+
+        var chrome = result.AppCrashes[0];
+        Assert.Equal("chrome.exe", chrome.App);
+        Assert.Equal(4, chrome.Crashes);
+        Assert.Equal(1, chrome.Hangs);
+        Assert.Equal("nvwgf2umx.dll", chrome.TopModule!.Name);
+        Assert.Equal("NVIDIA graphics driver", chrome.TopModule.Kind);
+        Assert.Contains("0xC0000005 (access violation)", chrome.Exceptions);
+        Assert.Contains("0xC0000374 (heap corruption)", chrome.Exceptions);
+        Assert.Equal("the app itself", result.AppCrashes[1].TopModule!.Kind);
+
+        var finding = Assert.Single(result.Findings, f => f.Title.StartsWith("chrome.exe"));
+        Assert.Equal("chrome.exe 4 crashes and 1 hang, 3 in nvwgf2umx.dll", finding.Title);
+        Assert.Equal(StatusColor.Amber, finding.Severity);
+        Assert.Contains("graphics driver", finding.Fix);
+        Assert.DoesNotContain(result.Findings, f => f.Title.StartsWith("notepad.exe"));
+
+        Assert.Contains("App crashes and hangs", EventTriage.Core.Export.TicketSummaryBuilder.Build(result));
+        Assert.Contains("nvwgf2umx.dll", EventTriage.Core.Export.HtmlReportBuilder.Build(result));
+        Assert.Contains("\"appCrashes\"", EventTriage.Core.Export.JsonReportBuilder.Build(result));
+    }
+
+    [Theory]
+    [InlineData("RTSSHooks64.dll", "overlay or capture tool hook")]
+    [InlineData("umppc19105.dll", "security product hook")]
+    [InlineData("KERNELBASE.dll", "Windows component")]
+    [InlineData("atidxx64.dll", "AMD graphics driver")]
+    [InlineData("coreclr.dll", ".NET runtime")]
+    [InlineData("MSVCP140.dll", "Visual C++ runtime")]
+    [InlineData("SomeAddin.dll", "third-party DLL loaded into the app")]
+    public void Module_kinds(string module, string kind) => Assert.Equal(kind, AppCrashAnalyzer.ModuleKind(module, "outlook.exe"));
+
+    [Fact]
+    public void Dotnet_runtime_crash_is_read_from_the_message()
+    {
+        var e = TestData.Event(".NET Runtime", 1026, log: "Application", time: Now,
+            message: "Application: Tool.exe\r\nFramework Version: v4.0.30319\r\nDescription: The process was terminated due to an unhandled exception.\r\nException Info: System.IO.FileNotFoundException\r\n   at Tool.Main()");
+        Assert.Equal("Tool.exe: System.IO.FileNotFoundException", Engine.Match(e)!.Details);
+        var g = Assert.Single(AppCrashAnalyzer.Build([e]));
+        Assert.Equal(".NET exception", g.TopModule!.Kind);
+        Assert.Contains(".NET", AppCrashAnalyzer.Fix(g));
+    }
 }

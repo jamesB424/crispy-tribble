@@ -100,6 +100,17 @@ public static class HtmlReportBuilder
             }
         }
 
+        if (result.AppCrashes.Count > 0)
+        {
+            sb.AppendLine("<h2>App crashes and hangs</h2>");
+            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Program</th><th>Crashes</th><th>Hangs</th><th>Last</th><th>Faulting modules</th><th>Exceptions</th><th>Suggested fix</th></tr></thead><tbody>");
+            foreach (var g in result.AppCrashes)
+                sb.AppendLine($"<tr><td>{H(g.App)}</td><td>{g.Crashes}</td><td>{g.Hangs}</td><td class=\"nowrap\">{H(Format.Timestamp(g.Last))}</td>" +
+                              $"<td>{string.Join("<br>", g.Modules.Take(4).Select(mo => $"{H(mo.Name)} x{mo.Count} <span class=\"small\">{H(mo.Kind)}</span>"))}</td>" +
+                              $"<td>{string.Join("<br>", g.Exceptions.Take(3).Select(H))}</td><td>{H(AppCrashAnalyzer.Fix(g))}</td></tr>");
+            sb.AppendLine("</tbody></table>");
+        }
+
         sb.AppendLine("<h2>Summary</h2><div class=\"tiles\">");
         foreach (var c in result.Categories)
         {

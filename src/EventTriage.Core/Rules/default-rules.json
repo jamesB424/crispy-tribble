@@ -408,6 +408,18 @@
       "escalateAtCount": 10
     },
     {
+      "source": ".NET Runtime",
+      "eventIds": [1026],
+      "log": "Application",
+      "category": "App crashes / hangs",
+      "severity": "Low",
+      "title": ".NET app crash",
+      "explanation": "A .NET program stopped on an exception it didn't handle. The exception name usually says what went wrong (a missing file, no access, a bad config).",
+      "details": "{msg:Application}: {msg:Exception Info}",
+      "fix": "Update or repair the app and the .NET runtime it needs. Check the exception: FileNotFound and DirectoryNotFound point at a broken install, UnauthorizedAccess at permissions.",
+      "escalateAtCount": 10
+    },
+    {
       "source": "Application Hang",
       "eventIds": [1002],
       "log": "Application",

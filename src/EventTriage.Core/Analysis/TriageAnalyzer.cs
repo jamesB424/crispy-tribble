@@ -48,7 +48,8 @@ public sealed class TriageAnalyzer(RuleEngine engine)
         var groups = BuildGroups(events);
 
         var categories = BuildCategories(events);
-        var findings = FindingsBuilder.Build(events, crashes, gpu);
+        var appCrashes = AppCrashAnalyzer.Build(events);
+        IReadOnlyList<Finding> findings = [.. FindingsBuilder.Build(events, crashes, gpu), .. AppCrashAnalyzer.Findings(appCrashes)];
 
         return new TriageResult
         {
@@ -66,6 +67,7 @@ public sealed class TriageAnalyzer(RuleEngine engine)
             Crashes = crashes,
             Gpu = gpu,
             Findings = findings,
+            AppCrashes = appCrashes,
             TopIssuesLine = BuildTopIssuesLine(categories, health ?? [], findings: findings),
         };
     }
