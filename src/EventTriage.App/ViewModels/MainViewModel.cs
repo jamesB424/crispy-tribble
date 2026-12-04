@@ -101,6 +101,13 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private bool _flaggedOnly;
 
+    /// <summary>Include events hidden by the known-harmless list.</summary>
+    [ObservableProperty]
+    private bool _showHarmless;
+
+    [ObservableProperty]
+    private string _showHarmlessText = "Show harmless";
+
     [ObservableProperty]
     private bool _isDarkMode;
 
@@ -114,6 +121,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     partial void OnFlaggedOnlyChanged(bool value) => ApplyFilter();
+
+    partial void OnShowHarmlessChanged(bool value) => ApplyFilter();
 
     partial void OnSearchTextChanged(string value) => _ = DebouncedFilterAsync();
 
@@ -214,7 +223,9 @@ public sealed partial class MainViewModel : ObservableObject
     private void ApplyResult(TriageResult result)
     {
         Result = result;
-        _eventVms = result.Events.ToDictionary(e => e, e => new EventViewModel(e)); // TriageEvent uses reference equality
+        _eventVms = result.Events.Concat(result.IgnoredEvents)
+            .ToDictionary(e => e, e => new EventViewModel(e)); // TriageEvent uses reference equality
+        ShowHarmlessText = $"Show harmless ({result.IgnoredEvents.Count})";
         Tiles = new ObservableCollection<CategoryTileViewModel>(result.Categories.Select(c => new CategoryTileViewModel(c)));
         TopIssuesLine = result.TopIssuesLine;
         OverallStatus = result.OverallStatus;
@@ -243,7 +254,8 @@ public sealed partial class MainViewModel : ObservableObject
         IsFiltered = predicate is not null;
 
         var list = new List<GroupViewModel>();
-        foreach (var g in Result.Groups)
+        var source = ShowHarmless ? Result.GroupsIncludingIgnored ?? Result.Groups : Result.Groups;
+        foreach (var g in source)
         {
             var events = g.Events.Select(e => _eventVms[e]);
             if (predicate is not null) events = events.Where(predicate);
@@ -261,7 +273,8 @@ public sealed partial class MainViewModel : ObservableObject
             : IsFiltered ? "No events match the current filter."
             : "No Critical or Error events in this time window. Nice.";
         var shown = list.Sum(g => g.VisibleCount);
-        StatusText = $"{shown:N0} of {Result.Events.Count:N0} events in {list.Count} source(s) · {Result.FlaggedCount:N0} flagged · " +
+        var hidden = Result.IgnoredEvents.Count > 0 && !ShowHarmless ? $" · {Result.IgnoredEvents.Count:N0} harmless hidden" : "";
+        StatusText = $"{shown:N0} of {Result.Events.Count + (ShowHarmless ? Result.IgnoredEvents.Count : 0):N0} events in {list.Count} source(s) · {Result.FlaggedCount:N0} flagged{hidden} · " +
                      $"{Result.Machine.ComputerName} · {Result.Window.Label} · collected {Format.Timestamp(Result.CollectedAt)}";
     }
 

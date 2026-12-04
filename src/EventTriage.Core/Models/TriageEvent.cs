@@ -48,4 +48,7 @@ public sealed class TriageEvent
 
     /// <summary>Set by the rule engine when the event matches a known-culprit rule.</summary>
     public RuleMatch? Flag { get; set; }
+
+    /// <summary>Set when the event matches a known-harmless entry (and no culprit rule).</summary>
+    public IgnoreRule? Ignored { get; set; }
 }

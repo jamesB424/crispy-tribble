@@ -122,6 +122,13 @@ public class UiSmokeTests(ITestOutputHelper output)
         if (vm.Groups.SelectMany(g => g.Events).Any(e => e.Category != tile.Category)) throw new Exception("Category filter let other events through");
         vm.ClearFiltersCommand.Execute(null);
 
+        // Known-harmless toggle.
+        vm.ShowHarmless = true;
+        await Idle();
+        log.Add($"Show harmless: {vm.StatusText}");
+        vm.ShowHarmless = false;
+        await Idle();
+
         // Exports.
         vm.CopySummaryCommand.Execute(null);
         File.WriteAllText(Artifacts.PathFor("ticket-summary.txt"), ui.Clipboard ?? "(nothing copied)");

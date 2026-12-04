@@ -17,23 +17,28 @@ public sealed class TriageAnalyzer(RuleEngine engine)
         IReadOnlyList<LogCollectionStatus>? logStatuses = null)
     {
         var events = new List<TriageEvent>();
+        var ignored = new List<TriageEvent>();
         foreach (var e in collected)
         {
             e.Flag = Engine.Match(e);
+            e.Ignored = null;
             // Rule IDs are collected at any level (e.g. WHEA 19 is a Warning), so drop non-error events
             // that turned out not to match a rule; they'd only be noise.
-            if (e.Flag is not null || e.Level is EventLevelKind.Critical or EventLevelKind.Error)
+            if (e.Flag is null && e.Level is not (EventLevelKind.Critical or EventLevelKind.Error))
+                continue;
+
+            if (e.Flag is null && Engine.MatchIgnore(e) is { } ignore)
+            {
+                e.Ignored = ignore;
+                ignored.Add(e);
+            }
+            else
+            {
                 events.Add(e);
+            }
         }
 
-        var groups = events
-            .GroupBy(e => e.DisplaySource, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new EventGroup(g.First().DisplaySource, g.ToList()))
-            .OrderByDescending(g => g.HighestRuleSeverity ?? 0)
-            .ThenBy(g => g.HighestLevel)
-            .ThenByDescending(g => g.Count)
-            .ThenBy(g => g.Source, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var groups = BuildGroups(events);
 
         var categories = BuildCategories(events);
 
@@ -45,11 +50,24 @@ public sealed class TriageAnalyzer(RuleEngine engine)
             IsElevated = isElevated,
             Events = events,
             Groups = groups,
+            IgnoredEvents = ignored,
+            GroupsIncludingIgnored = ignored.Count == 0 ? groups : BuildGroups(events.Concat(ignored)),
             Categories = categories,
             LogStatuses = logStatuses ?? [],
             TopIssuesLine = BuildTopIssuesLine(categories),
         };
     }
+
+    private static List<EventGroup> BuildGroups(IEnumerable<TriageEvent> events) =>
+        events
+            .GroupBy(e => e.DisplaySource, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new EventGroup(g.First().DisplaySource, g.ToList()))
+            .OrderBy(g => g.IsAllIgnored)
+            .ThenByDescending(g => g.HighestRuleSeverity ?? 0)
+            .ThenBy(g => g.HighestLevel)
+            .ThenByDescending(g => g.Count)
+            .ThenBy(g => g.Source, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     public IReadOnlyList<CategorySummary> BuildCategories(IReadOnlyList<TriageEvent> events)
     {

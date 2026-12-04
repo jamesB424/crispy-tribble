@@ -33,6 +33,7 @@ public sealed partial class GroupViewModel : ObservableObject
     public string LogsText => string.Join(", ", Model.Logs);
     public IReadOnlyList<string> Categories => Model.Categories;
     public bool IsFlagged => Model.IsFlagged;
+    public bool IsAllIgnored => Model.IsAllIgnored;
     public StatusColor FlagStatus => TriageAnalyzer.StatusFor(Model.HighestRuleSeverity);
 
     [ObservableProperty]

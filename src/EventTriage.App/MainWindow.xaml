@@ -256,6 +256,8 @@
                             <Button Style="{StaticResource LinkButton}" Content="Collapse all" Command="{Binding CollapseAllCommand}"/>
                         </StackPanel>
                         <TextBlock DockPanel.Dock="Left" Text="Events by source" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                        <CheckBox DockPanel.Dock="Right" Content="{Binding ShowHarmlessText}" IsChecked="{Binding ShowHarmless}" Margin="0,0,14,0"
+                                  ToolTip="Include events on the known-harmless list in rules.json (DCOM 10016 and similar)"/>
                         <CheckBox DockPanel.Dock="Right" Content="Flagged only" IsChecked="{Binding FlaggedOnly}" Margin="12,0,14,0"/>
                         <Grid>
                             <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxWidth="420" HorizontalAlignment="Stretch">
@@ -296,6 +298,15 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:GroupViewModel}">
                                     <Border BorderBrush="{DynamicResource Border.Default}" BorderThickness="0,0,0,1" Padding="4,0">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsAllIgnored}" Value="True">
+                                                        <Setter Property="Opacity" Value="0.6"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
                                         <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}">
                                             <Expander.Header>
                                                 <Grid>
@@ -342,11 +353,18 @@
                                                     <DataGridTemplateColumn Header="Flag" Width="170" SortMemberPath="FlagTitle">
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate>
-                                                                <Border Style="{StaticResource FlagBadge}" HorizontalAlignment="Left"
-                                                                        Visibility="{Binding IsFlagged, Converter={StaticResource BoolToVisibility}}"
-                                                                        ToolTip="{Binding Explanation}">
-                                                                    <TextBlock Text="{Binding FlagTitle}" TextTrimming="CharacterEllipsis"/>
-                                                                </Border>
+                                                                <Grid>
+                                                                    <Border Style="{StaticResource FlagBadge}" HorizontalAlignment="Left"
+                                                                            Visibility="{Binding IsFlagged, Converter={StaticResource BoolToVisibility}}"
+                                                                            ToolTip="{Binding Explanation}">
+                                                                        <TextBlock Text="{Binding FlagTitle}" TextTrimming="CharacterEllipsis"/>
+                                                                    </Border>
+                                                                    <Border Style="{StaticResource Badge}" HorizontalAlignment="Left" Background="{DynamicResource Fg.Muted}"
+                                                                            Visibility="{Binding IsIgnored, Converter={StaticResource BoolToVisibility}}"
+                                                                            ToolTip="{Binding IgnoreReason}">
+                                                                        <TextBlock Text="Harmless"/>
+                                                                    </Border>
+                                                                </Grid>
                                                             </DataTemplate>
                                                         </DataGridTemplateColumn.CellTemplate>
                                                     </DataGridTemplateColumn>
@@ -408,6 +426,14 @@
                                 <TextBlock Text="{Binding Details}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,4"
                                            Visibility="{Binding Details, Converter={StaticResource NullToVisibility}}"/>
                                 <TextBlock Text="{Binding Explanation}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Row="1" Background="{DynamicResource Bg.Header}" BorderBrush="{DynamicResource Fg.Muted}" BorderThickness="4,0,0,0"
+                                Padding="10,8" Margin="0,0,0,10" Visibility="{Binding IsIgnored, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock Text="Known harmless (hidden by default)" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                <TextBlock Text="{Binding IgnoreReason}" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
 

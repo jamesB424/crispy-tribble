@@ -9,14 +9,15 @@ public static class CsvExporter
 {
     public static readonly string[] Header =
     [
-        "Computer", "Log", "Source", "EventId", "Level", "TimeCreated", "Category", "RuleSeverity", "Issue", "Details", "Explanation", "Message",
+        "Computer", "Log", "Source", "EventId", "Level", "TimeCreated", "Category", "RuleSeverity", "Issue", "Details", "Explanation", "Ignored", "Message",
     ];
 
     public static string Build(TriageResult result)
     {
         var sb = new StringBuilder();
         AppendRow(sb, Header);
-        foreach (var e in result.Events.OrderByDescending(e => e.TimeCreated))
+        // Known-harmless events are included (marked in the Ignored column) so the CSV is the complete record.
+        foreach (var e in result.Events.Concat(result.IgnoredEvents).OrderByDescending(e => e.TimeCreated))
         {
             AppendRow(sb,
             [
@@ -31,6 +32,7 @@ public static class CsvExporter
                 e.Flag?.Title ?? "",
                 e.Flag?.Details ?? "",
                 e.Flag?.Explanation ?? "",
+                e.Ignored?.Reason ?? "",
                 e.Message,
             ]);
         }

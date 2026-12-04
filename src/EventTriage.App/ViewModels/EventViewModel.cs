@@ -26,6 +26,8 @@ public sealed class EventViewModel(TriageEvent model)
     public string Message => Model.Message;
 
     public bool IsFlagged => Model.Flag is not null;
+    public bool IsIgnored => Model.Ignored is not null;
+    public string? IgnoreReason => Model.Ignored?.Reason;
     public string? FlagTitle => Model.Flag?.Title;
     public string? Category => Model.Flag?.Category;
     public string? Explanation => Model.Flag?.Explanation;
@@ -53,7 +55,8 @@ public sealed class EventViewModel(TriageEvent model)
     public bool Matches(string term) =>
         Contains(Model.DisplaySource, term) || Contains(Model.ProviderName, term) || Contains(Model.LogName, term) ||
         Model.EventId.ToString() == term || Contains(LevelText, term) || Contains(Model.Message, term) ||
-        Contains(Model.Flag?.Title, term) || Contains(Model.Flag?.Category, term) || Contains(Model.Flag?.Details, term);
+        Contains(Model.Flag?.Title, term) || Contains(Model.Flag?.Category, term) || Contains(Model.Flag?.Details, term) ||
+        (IsIgnored && Contains("harmless", term));
 
     private static bool Contains(string? haystack, string term) =>
         haystack is not null && haystack.Contains(term, StringComparison.OrdinalIgnoreCase);

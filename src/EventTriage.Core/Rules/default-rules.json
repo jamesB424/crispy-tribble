@@ -183,5 +183,37 @@
       "explanation": "A Group Policy client-side extension failed to apply settings. The details name the extension; check the matching policy and the GroupPolicy operational log.",
       "details": "{CSEExtensionName}: {ErrorDescription}"
     }
+  ],
+  // Known-harmless noise: hidden from the dashboard, list and ticket summary (still counted, and shown
+  // with "Show harmless"). A known-culprit rule always wins over these.
+  "ignore": [
+    {
+      "source": "DistributedCOM", "eventIds": [10016], "log": "System",
+      "reason": "DCOM permission noise from built-in Windows components. Microsoft documents it as safe to ignore."
+    },
+    {
+      "source": "DistributedCOM", "eventIds": [10010], "log": "System",
+      "reason": "A COM server was slow to register (often a Store app or background task). Harmless unless an app is visibly failing."
+    },
+    {
+      "source": "ESENT", "eventIds": [455, 490], "log": "Application",
+      "reason": "Windows' internal database (often the TileDataLayer or search cache) couldn't open a log file. Usually self-healing noise."
+    },
+    {
+      "source": "Microsoft-Windows-Security-SPP", "eventIds": [16385], "log": "Application",
+      "reason": "Software Protection couldn't schedule its next licensing check. Common on healthy, activated machines."
+    },
+    {
+      "source": "Microsoft-Windows-WMI", "eventIds": [10], "log": "Application",
+      "reason": "A leftover WMI event filter from uninstalled software couldn't be reactivated. Cosmetic."
+    },
+    {
+      "source": "Microsoft-Windows-Perflib", "eventIds": [1008, 1023], "log": "Application",
+      "reason": "A performance counter DLL failed to load. Only matters if you rely on that counter in monitoring."
+    },
+    {
+      "source": "Schannel", "eventIds": [36887, 36874], "log": "System",
+      "reason": "A remote server or client ended a TLS handshake (unsupported cipher or fatal alert). Normal background web traffic noise."
+    }
   ]
 }

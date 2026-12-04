@@ -169,6 +169,28 @@ If two rules match the same event, the first one in the file wins.
   "details": "Cleared by {SubjectDomainName}\\{SubjectUserName}" }
 ```
 
+### Known-harmless events (noise control)
+
+The `ignore` list in `rules.json` hides events that show up as Errors on healthy machines, such as DCOM 10016.
+They are left out of the dashboard, the grouped list and the "other events" count, and the ticket summary gets one
+line like `Known-harmless events hidden: 23 (DCOM 10016 x20, ESENT 455 x3)`. Tick **Show harmless** above the list to
+see them (greyed, with a "Harmless" badge and the reason); the CSV export always includes them.
+
+```json
+"ignore": [
+  { "source": "DistributedCOM", "eventIds": [10016], "log": "System",
+    "reason": "DCOM permission noise from built-in Windows components." }
+]
+```
+
+Ignore entries use the same `source`/`sources`, `eventIds`, `log`, `levels` and `messageContains` fields as rules,
+plus a `reason`. A known-culprit rule always wins, so an event can never be both flagged and hidden.
+Built-in entries: DCOM 10016 and 10010, ESENT 455/490, Security-SPP 16385, WMI 10, Perflib 1008/1023,
+Schannel 36887/36874.
+
+`messageContains` (on rules or ignore entries) narrows a match to events whose message or data contains any of the
+given strings, case-insensitive, for example `["OUTLOOK.EXE", "WINWORD.EXE"]`.
+
 ### Built-in rules
 
 | Category | Source and event IDs |

@@ -28,6 +28,8 @@ public static class HtmlReportBuilder
         Fact(sb, "Uptime", Format.Duration(m.Uptime) + (m.LastBoot is DateTime b ? $" (last boot {Format.Timestamp(b)})" : ""));
         Fact(sb, "Time window", $"{result.Window.Label}, collected {Format.Timestamp(result.CollectedAt)}");
         Fact(sb, "Events", $"{result.Events.Count} total, {result.FlaggedCount} flagged");
+        if (result.IgnoredEvents.Count > 0)
+            Fact(sb, "Hidden as harmless", $"{result.IgnoredEvents.Count} ({result.IgnoredSummary()})");
         foreach (var s in result.LogStatuses.Where(s => s.Outcome != LogOutcome.Success))
             Fact(sb, $"{s.LogName} log", TicketSummaryBuilder.Describe(s));
         sb.AppendLine("</table>");

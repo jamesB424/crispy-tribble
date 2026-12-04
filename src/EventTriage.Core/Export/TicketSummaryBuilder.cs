@@ -46,6 +46,8 @@ public static class TicketSummaryBuilder
         var unflagged = result.Events.Count(e => e.Flag is null);
         sb.AppendLine();
         sb.AppendLine($"Other Critical/Error events not matching a known rule: {unflagged}");
+        if (result.IgnoredEvents.Count > 0)
+            sb.AppendLine($"Known-harmless events hidden: {result.IgnoredEvents.Count} ({result.IgnoredSummary()})");
 
         foreach (var s in result.LogStatuses.Where(s => s.Outcome != LogOutcome.Success))
             sb.AppendLine($"Note: {s.LogName} log {Describe(s)}");
