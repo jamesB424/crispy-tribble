@@ -142,7 +142,7 @@ jobs:
           git add docs/screenshots
           git diff --cached --quiet
           if ($LASTEXITCODE -ne 0) {
-            git commit -m "Update README screenshots from the Windows smoke test"
+            git commit -m "Update README screenshots from the Windows smoke test [skip ci]"
             git push origin HEAD:${{ github.ref_name }}
           }
           exit 0
