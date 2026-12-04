@@ -127,6 +127,9 @@
                 <Button DockPanel.Dock="Left" Content="Cancel" Margin="6,0,0,0"
                         Command="{Binding ScanCancelCommand}"
                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}"/>
+                <Button DockPanel.Dock="Left" Content="Several PCs..." Margin="6,0,0,0"
+                        Command="{Binding OpenFleetCommand}"
+                        ToolTip="Scan a list of computers or an AD group and see them in one red/amber/green table"/>
 
                 <Button DockPanel.Dock="Right" Content="Save baseline" Margin="6,0,0,0" Command="{Binding SaveBaselineCommand}"
                         ToolTip="Remember this scan for this computer (e.g. right after a fix). Later scans show what happened since."/>

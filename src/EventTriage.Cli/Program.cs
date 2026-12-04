@@ -45,6 +45,8 @@ public static class Program
         {
             var rules = LoadRules(options, Info);
             var engine = new RuleEngine(rules);
+            if (options.IsFleet)
+                return await ScanFleet(options, engine, Info, cts.Token);
             var elevated = ElevationService.IsElevated();
             var request = new CollectionRequest
             {
@@ -140,6 +142,11 @@ public static class Program
             Console.Error.WriteLine(ex.Message);
             return CliOptions.ExitCodes.ScanFailed;
         }
+        catch (AdLookupException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return CliOptions.ExitCodes.ScanFailed;
+        }
         catch (RuleSetException ex)
         {
             Console.Error.WriteLine(ex.Message);
@@ -156,6 +163,79 @@ public static class Program
             return CliOptions.ExitCodes.ScanFailed;
         }
     }
+
+    /// <summary>Scans several computers and prints one red/amber/green table, worst first.</summary>
+    private static async Task<int> ScanFleet(CliOptions options, RuleEngine engine, Action<string> info, CancellationToken ct)
+    {
+        var names = new List<string>(options.Computers);
+        if (options.ComputersFile is { } file)
+            names.AddRange(FleetReport.ParseComputerList(File.ReadAllText(file)));
+        if (options.AdGroup is { } group)
+        {
+            info($"Reading AD group '{group}'...");
+            var members = AdDirectory.ComputersInGroup(group);
+            info($"  {members.Count} computer(s) in the group.");
+            names.AddRange(members);
+        }
+        names = names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (names.Count == 0)
+        {
+            Console.Error.WriteLine("No computers to scan.");
+            return CliOptions.ExitCodes.BadArguments;
+        }
+
+        info($"Scanning {names.Count} computer(s), {options.Window.Label.ToLowerInvariant()}, {options.Parallel} at a time...");
+        var finished = 0;
+        var gate = new object();
+        var rows = await FleetScanner.ScanAsync(engine, names, options.Window, options.SkipHealth, options.Parallel, row =>
+        {
+            lock (gate)
+            {
+                finished++;
+                info($"  [{finished}/{names.Count}] {row.Computer}: {row.StatusWord}" + (row.Failed ? $" ({row.Error})" : "") + $" in {row.Duration.TotalSeconds:0}s");
+            }
+        }, ct);
+        var at = DateTime.Now;
+
+        Dictionary<string, string>? links = null;
+        if (options.ReportsDir is { } dir)
+        {
+            Directory.CreateDirectory(dir);
+            links = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in rows.Where(r => r.Result is not null))
+            {
+                var fileName = $"EventTriage_{Safe(r.Computer)}_{at:yyyyMMdd_HHmm}.html";
+                HtmlReportBuilder.Write(r.Result!, Path.Combine(dir, fileName));
+                // Links in the table are relative to where the table is saved.
+                var tableDir = options.OutputPath is { } o ? Path.GetDirectoryName(Path.GetFullPath(o))! : Directory.GetCurrentDirectory();
+                links[r.Computer] = Path.GetRelativePath(tableDir, Path.Combine(Path.GetFullPath(dir), fileName)).Replace('\\', '/');
+            }
+            info($"Saved {links.Count} computer report(s) to {Path.GetFullPath(dir)}");
+        }
+
+        var output = options.Format switch
+        {
+            OutputFormat.Json => FleetReport.Json(rows, options.Window, at),
+            OutputFormat.Csv => FleetReport.Csv(rows),
+            OutputFormat.Html => FleetReport.Html(rows, options.Window, at, links),
+            _ => FleetReport.Text(rows, options.Window, at),
+        };
+        if (options.OutputPath is { } path)
+        {
+            File.WriteAllText(path, output, options.Format == OutputFormat.Csv ? new UTF8Encoding(true) : new UTF8Encoding(false));
+            info($"Saved {Path.GetFullPath(path)}");
+        }
+        else
+        {
+            Console.Out.Write(output);
+            Console.Out.Flush();
+        }
+
+        info(FleetReport.Counts(rows));
+        return FleetReport.Overall(rows) is StatusColor worst ? CliOptions.ExitCodes.For(worst, options.ExitZero) : CliOptions.ExitCodes.ScanFailed;
+    }
+
+    private static string Safe(string name) => string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c == '.' ? '_' : c));
 
     /// <summary>--rules must be valid; otherwise use rules.json beside the exe, falling back to the built-in set.</summary>
     private static RuleSet LoadRules(CliOptions options, Action<string> info)

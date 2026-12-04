@@ -121,6 +121,23 @@ jobs:
           }
           $f = @($r.findings | ForEach-Object { "[$($_.status)] $($_.title)" })
           Write-Output "::notice title=CLI findings::$(if ($f) { $f -join '%0A' } else { 'none' }) | unmatched: $($r.unmatchedTop)"
+          $tl = @($r.timeline | Select-Object -First 12 | ForEach-Object { "$($_.time) [$($_.kind)] $($_.text)$(if ($_.count -gt 1) { " x$($_.count)" })" })
+          Write-Output "::notice title=CLI timeline ($(@($r.timeline).Count) entries)::$(if ($tl) { $tl -join '%0A' } else { 'none' })"
+          $ac = @($r.appCrashes | Select-Object -First 6 | ForEach-Object { "$($_.app): $($_.crashes) crash(es), $($_.hangs) hang(s); $(@($_.modules | ForEach-Object { "$($_.name) x$($_.count) ($($_.kind))" }) -join ', ')" })
+          if ($ac) { Write-Output "::notice title=CLI app crashes::$($ac -join '%0A')" }
+          $lg = @($r.logs | ForEach-Object { "$($_.log): $($_.outcome) $($_.events)" })
+          Write-Output "::notice title=CLI logs read::$($lg -join '%0A')"
+
+          # Several computers: this one and one that doesn't exist, in one table.
+          & $exe --computers "$env:COMPUTERNAME,eventtriage-no-such-host" --no-health --quiet --format json --output fleet.json --reports-dir fleet-reports
+          $fc = $LASTEXITCODE
+          if ($fc -gt 2) { throw "Fleet scan failed with exit code $fc" }
+          $fl = Get-Content fleet.json -Raw | ConvertFrom-Json
+          if (@($fl.computers).Count -ne 2) { throw "Fleet JSON should list 2 computers" }
+          if (@($fl.computers | Where-Object status -eq 'Failed').Count -ne 1) { throw "The missing host should be the one failed row" }
+          if (-not (Get-ChildItem fleet-reports -Filter *.html)) { throw "--reports-dir wrote no reports" }
+          $ft = (& $exe --computers "$env:COMPUTERNAME,eventtriage-no-such-host" --no-health --quiet --exit-zero | Out-String)
+          Write-Output "::notice title=CLI fleet::$($ft -replace "`r?`n", '%0A')"
           # The checks above passed; don't let the deliberate non-zero exits leak into the step result.
           exit 0
 
@@ -146,6 +163,7 @@ jobs:
           New-Item -ItemType Directory -Force docs/screenshots | Out-Null
           Copy-Item smoke-artifacts/02-scan-light.png docs/screenshots/main-light.png -Force
           Copy-Item smoke-artifacts/04-scan-dark.png docs/screenshots/main-dark.png -Force
+          Copy-Item smoke-artifacts/06-fleet.png docs/screenshots/fleet.png -Force
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/screenshots

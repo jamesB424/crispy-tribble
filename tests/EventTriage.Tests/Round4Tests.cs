@@ -323,4 +323,76 @@ public class Round4Tests
         Assert.Contains("Provider[@Name=&apos;Microsoft-Windows-Kernel-General&apos;] and (EventID=12 or EventID=13)", xml);
         System.Xml.Linq.XDocument.Parse(xml);
     }
+
+    // ---- multi-PC ----
+
+    private static FleetRow Row(string name, params TriageEvent[] events) =>
+        new(name, new TriageAnalyzer(Engine).Analyze(events, new MachineInfo { ComputerName = name, OsDescription = "Windows 11 Pro", OsBuild = "26100", Uptime = TimeSpan.FromHours(30) },
+            TimeWindow.OneDay, Now, isElevated: true), null, TimeSpan.FromSeconds(12));
+
+    [Fact]
+    public void Fleet_table_sorts_worst_first_and_failed_last()
+    {
+        var rows = new[]
+        {
+            Row("PC-GREEN"),
+            new FleetRow("PC-OFFLINE", null, "Could not connect to PC-OFFLINE: The RPC server is unavailable.", TimeSpan.FromSeconds(20)),
+            Row("PC-RED", KernelPower41(Now.AddHours(-1))),
+            Row("PC-AMBER", TestData.Event("DNS Client", 1014, level: EventLevelKind.Warning, time: Now)),
+        };
+        var sorted = FleetReport.Sort(rows);
+        Assert.Equal(["PC-RED", "PC-AMBER", "PC-GREEN", "PC-OFFLINE"], sorted.Select(r => r.Computer));
+        Assert.StartsWith("Power loss or hard reset", sorted[0].Headline);
+        Assert.Equal(StatusColor.Red, FleetReport.Overall(rows));
+        Assert.Equal("4 computer(s): 1 red, 1 amber, 1 green, 1 failed", FleetReport.Counts(rows));
+
+        var text = FleetReport.Text(rows, TimeWindow.OneDay, Now);
+        Assert.Contains("RED     PC-RED", text);
+        Assert.Contains("FAILED  PC-OFFLINE", text);
+        Assert.Contains("RPC server is unavailable", text);
+
+        var html = FleetReport.Html(rows, TimeWindow.OneDay, Now, new Dictionary<string, string> { ["PC-RED"] = "reports/PC-RED.html" });
+        Assert.Contains("<a href=\"reports/PC-RED.html\">PC-RED</a>", html);
+        Assert.Contains("class=\"badge Failed\"", html);
+
+        var csv = FleetReport.Csv(rows);
+        Assert.StartsWith("Computer,Status,Headline", csv);
+        Assert.Contains("\"PC-OFFLINE\",\"Failed\"", csv);
+
+        using var json = System.Text.Json.JsonDocument.Parse(FleetReport.Json(rows, TimeWindow.OneDay, Now));
+        Assert.Equal("Red", json.RootElement.GetProperty("overall").GetString());
+        Assert.Equal(4, json.RootElement.GetProperty("computers").GetArrayLength());
+    }
+
+    [Fact]
+    public void Failed_scans_make_a_green_fleet_amber_and_all_failed_is_no_status()
+    {
+        var failed = new FleetRow("X", null, "nope", TimeSpan.Zero);
+        Assert.Equal(StatusColor.Amber, FleetReport.Overall([Row("A"), failed]));
+        Assert.Null(FleetReport.Overall([failed]));
+    }
+
+    [Fact]
+    public void Computer_lists_accept_lines_commas_and_comments()
+    {
+        var names = FleetReport.ParseComputerList("PC01, PC02\r\n# office\n\\\\PC03\n\nPC01;pc04 # laptop\n");
+        Assert.Equal(["PC01", "PC02", "PC03", "pc04"], names);
+    }
+
+    [Fact]
+    public void Cli_parses_fleet_options()
+    {
+        var o = EventTriage.Core.Cli.CliOptions.Parse(["--computers", "PC01,PC02", "--ad-group", "Workstations", "--parallel", "8", "--reports-dir", "out", "-f", "html"], out var error)!;
+        Assert.Null(error);
+        Assert.True(o.IsFleet);
+        Assert.Equal(["PC01", "PC02"], o.Computers);
+        Assert.Equal("Workstations", o.AdGroup);
+        Assert.Equal(8, o.Parallel);
+        Assert.Equal("out", o.ReportsDir);
+
+        Assert.Null(EventTriage.Core.Cli.CliOptions.Parse(["--computers", "A", "--computer", "B"], out error));
+        Assert.Contains("not both", error);
+        Assert.Null(EventTriage.Core.Cli.CliOptions.Parse(["--parallel", "0", "--computers", "A"], out _));
+        Assert.Null(EventTriage.Core.Cli.CliOptions.Parse(["--computers", "A", "--baseline", "b.json"], out _));
+    }
 }

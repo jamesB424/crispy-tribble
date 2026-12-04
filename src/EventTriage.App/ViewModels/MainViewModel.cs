@@ -593,6 +593,16 @@ public sealed partial class MainViewModel : ObservableObject
         return $"{name}-EventTriage-{DateTime.Now:yyyyMMdd-HHmm}.{extension}";
     }
 
+    /// <summary>Opens the multi-PC window. Double-clicking a computer there scans it here.</summary>
+    [RelayCommand]
+    private void OpenFleet() =>
+        _ui.ShowFleet(new FleetViewModel(() => _analyzer.Engine, _ui, SelectedWindow, computer =>
+        {
+            if (IsBusy) return;
+            ComputerName = computer;
+            ScanCommand.Execute(null);
+        }));
+
     [RelayCommand]
     private void OpenRulesFile() => _ui.OpenWithShell(_rulesPath);
 

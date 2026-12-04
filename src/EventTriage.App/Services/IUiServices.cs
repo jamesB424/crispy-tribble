@@ -14,4 +14,7 @@ public interface IUiServices
     string? PickSaveFile(string title, string filter, string defaultFileName);
 
     void ApplyTheme(bool dark);
+
+    /// <summary>Opens the multi-PC scan window (not modal).</summary>
+    void ShowFleet(EventTriage.App.ViewModels.FleetViewModel viewModel);
 }
