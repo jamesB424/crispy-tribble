@@ -209,14 +209,14 @@ public class RealOutputRegressionTests
     public void Unexpected_shutdown_dates_have_no_invisible_marks()
     {
         // EventLog 6008 as Windows 11 writes it: time and date padded with U+200E left-to-right marks.
-        var xml = TestData.Xml("EventLog", 6008, [(null, "6:20:25 PM"), (null, "‎12/‎3/‎2026"), (null, ""), (null, "")]);
+        var xml = TestData.Xml("EventLog", 6008, [(null, "6:20:25 PM"), (null, "\u200E12/\u200E3/\u200E2026"), (null, ""), (null, "")]);
         var match = Engine.Match(TestData.Event("EventLog", 6008, xml: xml));
         Assert.Equal("Previous shutdown at 6:20:25 PM on 12/3/2026", match!.Details);
-        Assert.DoesNotContain('‎', match.Details);
+        Assert.DoesNotContain('\u200E', match.Details!);
     }
 
     [Theory]
-    [InlineData("a‎b‏c‪d‮e⁦f⁩", "abcdef")]
+    [InlineData("a\u200Eb\u200Fc\u202Ad\u202Ee\u2066f\u2069", "abcdef")]
     [InlineData("plain", "plain")]
     [InlineData("", "")]
     [InlineData(null, "")]
