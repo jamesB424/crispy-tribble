@@ -32,10 +32,23 @@ with "update screenshots" ticked to refresh them).</sub>
   Windows update, antivirus (Defender or a third-party product via Security Center) and uptime. Each is a coloured
   chip on the dashboard (hover for details and a suggested fix), a `Health:` block in the ticket summary, and part of
   the overall red/amber/green.
+- **Findings**: conclusions drawn across sources, at the top of the dashboard and ticket summary. Each unclean
+  restart is paired up (Kernel-Power 41 with the EventLog 6008 from the same boot, plus any crash dump), so it reads
+  "Power loss or hard reset at 18:20 (no blue screen)" or "Blue screen DPC_WATCHDOG_VIOLATION at 18:20" instead of
+  two events to line up by hand. Graphics trouble in the hour before a restart turns it into "Hard reset right after
+  the graphics driver hung", and a graphics driver install shortly before the problems started is called out.
+- **Graphics diagnostics**: the display adapter, driver version and date (amber if over a year old, red if Device
+  Manager reports a problem such as code 43), live kernel dumps in `C:\Windows\LiveKernelReports` (GPU timeouts and
+  black screens Windows recovered from without a blue screen), and a scan of AMD and NVIDIA's own log folders
+  (`C:\ProgramData\AMD`, `C:\AMD`, `%LOCALAPPDATA%\AMD`, `C:\ProgramData\NVIDIA`, `C:\ProgramData\NVIDIA Corporation`,
+  `%LOCALAPPDATA%\NVIDIA` and `NVIDIA Corporation`, for every user profile) for error lines and crash dumps written
+  in the time window. Shader caches are skipped. Vendor log formats aren't documented and change between driver
+  versions, so this is a keyword scan (error, failed, timeout, TDR, hang...) with the most recent lines shown.
 - **Crash insight**: reads the header of each blue-screen dump in `C:\Windows\Minidump` (and `MEMORY.DMP`) to show
   the stop code by name, what it usually means, a suggested fix and the four parameters, without needing WinDbg.
   Also shows Reliability Monitor's stability index and the software, update and driver installs in the time window,
-  so "the crashes started after X was installed" is easy to spot. Reading dumps needs admin.
+  so "the crashes started after X was installed" is easy to spot. Microsoft Store app updates are left out of that
+  list (the count is shown; the JSON export keeps them with `isStoreApp`). Reading dumps needs admin.
 - **Baseline compare**: after a fix, click **Save baseline**. The next scan of that computer shows a banner with what
   happened since (events after the baseline, new kinds of issue marked **New**, issues that recurred, issues not
   seen since, and health checks that changed colour), with an "Only show events since baseline" filter. The
@@ -228,6 +241,9 @@ Comments (`//`) and trailing commas are allowed.
 | `messageContains` | No | Only match events whose message or data contains one of these strings (case-insensitive). |
 | `levels` | No | Only match these levels: `Critical`, `Error`, `Warning`, `Information`, `AuditFailure`, `AuditSuccess`. Useful when a provider logs good news under the same ID (Ntfs 98 at Information means "volume is healthy", so the built-in rule only flags Critical/Error/Warning). |
 | `escalateAtCount` | No | When this many matching events are found, the issue counts as Critical (red), e.g. 10 failed logons. |
+| `data` | No | Only match when every listed event data item matches its regular expression (case-insensitive), e.g. `{ "BugcheckCode": "^0$" }`. Use `#0`, `#1`... for unnamed items. |
+| `notData` | No | Don't match when any listed data item matches, e.g. `{ "updateTitle": "^[0-9A-Z]{12}-" }` to skip Store apps. |
+| `anyEventId` | No | `true` matches every event ID from the source(s) instead of `eventIds`, e.g. all errors from `amdkmdag`. |
 
 **Source names are forgiving.** Matching ignores case, spaces, hyphens and a leading `Microsoft-Windows-`, and it
 checks both the provider name and the legacy `EventSourceName`. So `Kernel-Power`, `kernel power` and
@@ -241,7 +257,8 @@ Details > XML) and copy `Provider Name`.
 - `{#0}`, `{#1}`... insert data items by position, for classic events without names (e.g. Application Error 1000).
 - `{LogonType|logonType}` turns `3` into `3 (Network)`; `{param2|win32}` turns a Service Control Manager code
   like `%%1053` (or an HRESULT like `%%2147943515`) into `error 1053: The service did not respond...`;
-  `{BugcheckCode|bugcheck}` shows `0 (no blue screen: ...)` or a hex stop code; `|upper` and `|lower` also exist.
+  `{BugcheckCode|bugcheck}` shows `0 (no blue screen: ...)` or a hex stop code; `{#5|livekernel}` turns a
+  LiveKernelEvent code like `141` into `141 (VIDEO_ENGINE_TIMEOUT_DETECTED)`; `|upper` and `|lower` also exist.
 - Missing values show as `-`. If none of the fields exist on an event, no details line is shown.
 
 If two rules match the same event, the first one in the file wins.
@@ -269,10 +286,16 @@ see them (greyed, with a "Harmless" badge and the reason); the CSV export always
 ]
 ```
 
-Ignore entries use the same `source`/`sources`, `eventIds`, `log`, `levels` and `messageContains` fields as rules,
-plus a `reason`. A known-culprit rule always wins, so an event can never be both flagged and hidden.
-Built-in entries: DCOM 10016 and 10010, ESENT 455/490, Security-SPP 16385, WMI 10, Perflib 1008/1023,
-Schannel 36887/36874.
+Ignore entries use the same `source`/`sources`, `eventIds`, `log`, `levels`, `messageContains`, `data` and `notData`
+fields as rules, plus a `reason`. A known-culprit rule always wins, so an event can never be both flagged and hidden
+(give the rule a `notData` filter to hand specific events over to the ignore list).
+Built-in entries: Microsoft Store app update failures (WindowsUpdateClient 20 for `9WZ...`-style app IDs), services
+stopped by shutdown (7023 with error 1115), Downloaded Maps Manager 7023, DCOM 10005, 10010 and 10016, ESENT 455/490,
+Security-SPP 16385, WMI 10, Perflib 1008/1023, Schannel 36887/36874.
+
+The ticket summary's last line lists the most common events no rule matched
+(`Other Critical/Error events not matching a known rule: 15 (SideBySide 33 x5, ...)`) so you can decide what deserves
+a rule or an ignore entry.
 
 `messageContains` (on rules or ignore entries) narrows a match to events whose message or data contains any of the
 given strings, case-insensitive, for example `["OUTLOOK.EXE", "WINWORD.EXE"]`.
@@ -282,15 +305,15 @@ given strings, case-insensitive, for example `["OUTLOOK.EXE", "WINWORD.EXE"]`.
 | Category | Source and event IDs |
 |---|---|
 | Disk / storage | disk 7, 11, 51, 153; storahci / stornvme 129; Ntfs 55, 98 (Warning or worse); volmgr 161 |
-| BSOD / unexpected shutdown | Kernel-Power 41; BugCheck 1001; EventLog 6008 |
+| BSOD / unexpected shutdown | Kernel-Power 41 (split into "no blue screen" for bugcheck 0 and "after blue screen"); BugCheck 1001; EventLog 6008; volmgr 46 (crash dumps not set up) |
 | Hardware errors | WHEA-Logger 17, 18, 19, 47 |
 | Failed logons / lockouts | Security 4625, 4740 |
 | Service failures | Service Control Manager 7000, 7001, 7023, 7031, 7034 |
 | App crashes / hangs | Application Error 1000, Application Hang 1002 |
 | Network / DNS | DNS Client 1014 |
 | Group Policy | GroupPolicy 1129, 1085 |
-| Windows Update | WindowsUpdateClient 20 (install failed) |
-| Display / drivers | Display 4101 (driver reset); nvlddmkm 13, 14, 153; WER 1001 "LiveKernelEvent" |
+| Windows Update | WindowsUpdateClient 20 (install failed; Store app failures go to the harmless list) |
+| Display / drivers | Display 4101 (driver reset); nvlddmkm 153 (GPU reset), 13/14 (graphics exception), any other nvlddmkm error; any error from AMD's amdkmdag/amdkmdap/amdwddmg/atikmdag/amdfendr/amdlog; WER 1001 "LiveKernelEvent" with the code decoded |
 | Certificates / TLS | CertificateServicesClient-AutoEnrollment 6, 13; Schannel 36870 |
 | Time sync | Time-Service 36 (not synced for a day), 129, 134 (time source unreachable) |
 

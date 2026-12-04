@@ -22,6 +22,18 @@ public static class TicketSummaryBuilder
         sb.AppendLine($"Overall:     {StatusWord(result.OverallStatus)}. {result.TopIssuesLine}");
         sb.AppendLine();
 
+        if (result.Findings.Count > 0)
+        {
+            sb.AppendLine("Findings:");
+            foreach (var f in result.Findings)
+            {
+                sb.AppendLine($"  [{StatusWord(f.Severity).ToUpperInvariant()}] {f.Title}");
+                if (!string.IsNullOrWhiteSpace(f.Detail)) sb.AppendLine($"      {f.Detail}");
+                if (includeFixes && !string.IsNullOrWhiteSpace(f.Fix)) sb.AppendLine($"      Fix: {f.Fix}");
+            }
+            sb.AppendLine();
+        }
+
         if (comparison is not null)
         {
             foreach (var line in comparison.SummaryLines()) sb.AppendLine(line);
@@ -52,13 +64,36 @@ public static class TicketSummaryBuilder
                     sb.AppendLine($"  {Format.Timestamp(d.Time)}  {d.StopText}  ({d.FileName})");
                 if (crashes.Dumps.Count > 5) sb.AppendLine($"  ...and {crashes.Dumps.Count - 5} more");
             }
-            if (crashes.Changes.Count > 0)
+            var notable = crashes.NotableChanges;
+            if (notable.Count > 0 || crashes.StoreAppChangeCount > 0)
             {
                 sb.AppendLine("Software changes in window (Reliability Monitor):");
-                foreach (var c in crashes.Changes.OrderByDescending(c => c.Time).Take(8))
+                foreach (var c in notable.OrderByDescending(c => c.Time).Take(8))
                     sb.AppendLine($"  {c.Text}");
-                if (crashes.Changes.Count > 8) sb.AppendLine($"  ...and {crashes.Changes.Count - 8} more");
+                if (notable.Count > 8) sb.AppendLine($"  ...and {notable.Count - 8} more");
+                if (crashes.StoreAppChangeCount > 0)
+                    sb.AppendLine($"  ({crashes.StoreAppChangeCount} Microsoft Store app update(s) not shown)");
             }
+            sb.AppendLine();
+        }
+
+        if (result.Gpu is { } gpu && (gpu.LiveDumps.Count > 0 || gpu.VendorLogs.Count > 0 || gpu.Adapters.Count > 0))
+        {
+            sb.AppendLine("Graphics:");
+            foreach (var a in gpu.Adapters)
+                sb.AppendLine($"  {a.Text}");
+            foreach (var d in gpu.LiveDumps.OrderByDescending(d => d.Dump.Time).Take(5))
+                sb.AppendLine($"  Live dump {Format.Timestamp(d.Dump.Time)}  {d.Dump.StopText}  ({d.Component}\\{d.Dump.FileName})");
+            if (gpu.LiveDumps.Count > 5) sb.AppendLine($"  ...and {gpu.LiveDumps.Count - 5} more live dumps");
+            foreach (var f in gpu.VendorLogs.Take(4))
+            {
+                sb.AppendLine(f.IsDump
+                    ? $"  {GpuVendorName(f)} crash dump {f.Path} ({Format.Timestamp(f.LastWrite)})"
+                    : $"  {GpuVendorName(f)} log {f.Path}: {f.ErrorCount} error line(s), last written {Format.Timestamp(f.LastWrite)}");
+                foreach (var line in f.Samples.TakeLast(2))
+                    sb.AppendLine($"      {line.Text}");
+            }
+            if (gpu.VendorLogs.Count > 4) sb.AppendLine($"  ...and {gpu.VendorLogs.Count - 4} more vendor log/dump files");
             sb.AppendLine();
         }
 
@@ -88,7 +123,7 @@ public static class TicketSummaryBuilder
 
         var unflagged = result.Events.Count(e => e.Flag is null);
         sb.AppendLine();
-        sb.AppendLine($"Other Critical/Error events not matching a known rule: {unflagged}");
+        sb.AppendLine($"Other Critical/Error events not matching a known rule: {unflagged}" + (unflagged > 0 ? $" ({result.UnmatchedSummary()})" : ""));
         if (result.IgnoredEvents.Count > 0)
             sb.AppendLine($"Known-harmless events hidden: {result.IgnoredEvents.Count} ({result.IgnoredSummary()})");
 
@@ -113,4 +148,6 @@ public static class TicketSummaryBuilder
         LogOutcome.Failed => "failed" + (s.Message is null ? "" : $": {s.Message}"),
         _ => "OK",
     };
+
+    private static string GpuVendorName(EventTriage.Core.Gpu.VendorLogFile f) => EventTriage.Core.Gpu.GpuVendors.Name(f.Vendor);
 }

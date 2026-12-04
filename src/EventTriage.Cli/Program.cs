@@ -82,12 +82,17 @@ public static class Program
                 ? Task.FromResult<EventTriage.Core.Crashes.CrashInsight?>(null)
                 : Task.Run<EventTriage.Core.Crashes.CrashInsight?>(() => CrashCollector.Collect(options.ComputerName, options.Window, DateTime.Now, cts.Token));
 
+            var gpuTask = options.SkipHealth
+                ? Task.FromResult<EventTriage.Core.Gpu.GpuInsight?>(null)
+                : Task.Run<EventTriage.Core.Gpu.GpuInsight?>(() => GpuCollector.Collect(options.ComputerName, options.Window, DateTime.Now, cts.Token));
+
             var collected = await new EventLogCollector().CollectAsync(request, options.Quiet ? null : progress, cts.Token);
             var machine = await machineTask;
             if (!options.SkipHealth) Info("  Checking disk, update and antivirus health...");
             var health = await healthTask;
             var crashes = await crashTask;
-            var result = new TriageAnalyzer(engine).Analyze(collected.Events, machine, options.Window, DateTime.Now, elevated, collected.LogStatuses, health, crashes);
+            var gpu = await gpuTask;
+            var result = new TriageAnalyzer(engine).Analyze(collected.Events, machine, options.Window, DateTime.Now, elevated, collected.LogStatuses, health, crashes, gpu);
 
             BaselineComparison? comparison = null;
             if (options.BaselinePath is { } baselinePath)

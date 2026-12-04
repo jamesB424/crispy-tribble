@@ -60,29 +60,36 @@ public sealed class RuleEngine
     /// <summary>Event ID lookup plus the per-entry filters, shared by rules and ignore entries.</summary>
     private sealed class Index<T> where T : EventMatcher
     {
-        private readonly Dictionary<int, List<(T Entry, HashSet<string> Sources)>> _byEventId = new();
+        private readonly Dictionary<int, List<(int Order, T Entry, HashSet<string> Sources)>> _byEventId = new();
+        private readonly List<(int Order, T Entry, HashSet<string> Sources)> _anyId = [];
 
         public Index(IEnumerable<T> entries)
         {
+            var order = 0;
             foreach (var entry in entries)
             {
                 var sources = entry.AllSources.Select(SourceName.Normalize).Where(s => s.Length > 0).ToHashSet();
+                if (entry.AnyEventId) _anyId.Add((order, entry, sources));
                 foreach (var id in (entry.EventIds ?? []).Distinct())
                 {
                     if (!_byEventId.TryGetValue(id, out var list)) _byEventId[id] = list = [];
-                    list.Add((entry, sources));
+                    list.Add((order, entry, sources));
                 }
+                order++;
             }
         }
 
         public T? FirstMatch(TriageEvent e)
         {
-            if (!_byEventId.TryGetValue(e.EventId, out var candidates)) return null;
+            _byEventId.TryGetValue(e.EventId, out var byId);
+            if (byId is null && _anyId.Count == 0) return null;
+            IEnumerable<(int Order, T Entry, HashSet<string> Sources)> candidates =
+                _anyId.Count == 0 ? byId! : (byId ?? []).Concat(_anyId).OrderBy(c => c.Order); // keep file order
 
             var provider = SourceName.Normalize(e.ProviderName);
             var legacy = SourceName.Normalize(e.EventSourceName);
 
-            foreach (var (entry, sources) in candidates)
+            foreach (var (_, entry, sources) in candidates)
             {
                 if (!string.IsNullOrWhiteSpace(entry.Log) &&
                     !string.Equals(entry.Log, e.LogName, StringComparison.OrdinalIgnoreCase))
@@ -97,10 +104,36 @@ public sealed class RuleEngine
                 if (entry.MessageContains is { Count: > 0 } texts && !texts.Any(t => ContainsText(e, t)))
                     continue;
 
+                if (entry.Data is { Count: > 0 } || entry.NotData is { Count: > 0 })
+                {
+                    var data = EventDataParser.Parse(e.Xml);
+                    if (entry.Data is { Count: > 0 } required && !required.All(kv => DataMatches(data, kv.Key, kv.Value)))
+                        continue;
+                    if (entry.NotData is { Count: > 0 } excluded && excluded.Any(kv => DataMatches(data, kv.Key, kv.Value)))
+                        continue;
+                }
+
                 return entry;
             }
 
             return null;
+        }
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Text.RegularExpressions.Regex> Patterns = new();
+
+        /// <summary>"BugcheckCode" looks up a named item, "#2" the third item by position. Missing never matches.</summary>
+        internal static bool DataMatches(EventData data, string key, string pattern)
+        {
+            string? value;
+            if (key.StartsWith('#') && int.TryParse(key.AsSpan(1), out var i))
+                value = i >= 0 && i < data.Ordered.Count ? data.Ordered[i] : null;
+            else
+                value = data.Get(key);
+            if (value is null) return false;
+            var regex = Patterns.GetOrAdd(pattern, p => new System.Text.RegularExpressions.Regex(p,
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+                TimeSpan.FromMilliseconds(200)));
+            return regex.IsMatch(TextCleanup.StripBidiMarks(value).Trim());
         }
 
         /// <summary>Checks the rendered message and the raw XML (the message DLL may be missing).</summary>

@@ -36,6 +36,15 @@ public static class HtmlReportBuilder
 
         sb.AppendLine($"<p class=\"top {Css(result.OverallStatus)}\">{H(result.TopIssuesLine)}</p>");
 
+        if (result.Findings.Count > 0)
+        {
+            sb.AppendLine("<h2>Findings</h2>");
+            sb.AppendLine("<table class=\"grid\"><thead><tr><th>Status</th><th>Finding</th><th>Details</th><th>Suggested fix</th></tr></thead><tbody>");
+            foreach (var f in result.Findings)
+                sb.AppendLine($"<tr><td><span class=\"badge {Css(f.Severity)}\">{H(f.Severity.ToString())}</span></td><td>{H(f.Title)}</td><td>{H(f.Detail)}</td><td>{H(f.Fix)}</td></tr>");
+            sb.AppendLine("</tbody></table>");
+        }
+
         if (result.Health.Count > 0)
         {
             sb.AppendLine("<h2>Health</h2>");
@@ -62,8 +71,31 @@ public static class HtmlReportBuilder
             {
                 sb.AppendLine("<h2>Software changes in window</h2>");
                 sb.AppendLine("<table class=\"grid\"><thead><tr><th>Time</th><th>Product</th><th>What happened</th></tr></thead><tbody>");
-                foreach (var c in crashes.Changes.OrderByDescending(c => c.Time))
+                foreach (var c in crashes.NotableChanges.OrderByDescending(c => c.Time))
                     sb.AppendLine($"<tr><td>{H(Format.Timestamp(c.Time))}</td><td>{H(c.Product)}</td><td>{H(c.Message)}</td></tr>");
+                sb.AppendLine("</tbody></table>");
+                if (crashes.StoreAppChangeCount > 0)
+                    sb.AppendLine($"<p class=\"muted\">{crashes.StoreAppChangeCount} Microsoft Store app update(s) not shown.</p>");
+            }
+        }
+
+        if (result.Gpu is { } gpu && (gpu.Adapters.Count > 0 || gpu.LiveDumps.Count > 0 || gpu.VendorLogs.Count > 0))
+        {
+            sb.AppendLine("<h2>Graphics</h2>");
+            if (gpu.Adapters.Count > 0)
+                sb.AppendLine("<p>" + string.Join("<br>", gpu.Adapters.Select(a => H(a.Text))) + "</p>");
+            if (gpu.LiveDumps.Count > 0)
+            {
+                sb.AppendLine("<table class=\"grid\"><thead><tr><th>Time</th><th>Live dump</th><th>Meaning</th><th>File</th></tr></thead><tbody>");
+                foreach (var d in gpu.LiveDumps.OrderByDescending(d => d.Dump.Time))
+                    sb.AppendLine($"<tr><td>{H(Format.Timestamp(d.Dump.Time))}</td><td>{H(d.Dump.StopText)}</td><td>{H(d.Dump.Stop.Meaning)}</td><td>{H(d.Dump.Path)}</td></tr>");
+                sb.AppendLine("</tbody></table>");
+            }
+            if (gpu.VendorLogs.Count > 0)
+            {
+                sb.AppendLine("<table class=\"grid\"><thead><tr><th>Vendor file</th><th>Last written</th><th>Error lines</th><th>Most recent errors</th></tr></thead><tbody>");
+                foreach (var f in gpu.VendorLogs)
+                    sb.AppendLine($"<tr><td>{H(f.Path)}</td><td>{H(Format.Timestamp(f.LastWrite))}</td><td>{(f.IsDump ? "crash dump" : f.ErrorCount.ToString())}</td><td>{string.Join("<br>", f.Samples.TakeLast(4).Select(l => H(l.Text)))}</td></tr>");
                 sb.AppendLine("</tbody></table>");
             }
         }
@@ -132,6 +164,7 @@ public static class HtmlReportBuilder
         body { font-family: "Segoe UI", system-ui, sans-serif; margin: 24px; color:#1d2128; background:#fff; }
         h1 { font-size: 22px; margin: 0 0 12px; } h2 { font-size: 17px; margin: 24px 0 8px; }
         table.facts th { text-align:left; padding:2px 16px 2px 0; color:var(--muted); font-weight:600; }
+        .muted { color:var(--muted); }
         .top { font-weight:600; padding:8px 12px; border-left:4px solid; background:#f6f7f9; }
         .top.red { border-color:var(--red);} .top.amber { border-color:var(--amber);} .top.green { border-color:var(--green);}
         .tiles { display:flex; flex-wrap:wrap; gap:10px; }

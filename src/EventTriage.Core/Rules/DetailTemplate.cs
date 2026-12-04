@@ -50,10 +50,22 @@ public static partial class DetailTemplate
         "logontype" => LogonTypeName(value),
         "win32" => Win32Error(value),
         "bugcheck" => BugcheckCode(value),
+        "livekernel" => LiveKernelCode(value),
         "upper" => value?.ToUpperInvariant(),
         "lower" => value?.ToLowerInvariant(),
         _ => value,
     };
+
+    /// <summary>WER LiveKernelEvent codes are hex without a prefix ("141", "1a8"): "141 (VIDEO_ENGINE_TIMEOUT_DETECTED)".</summary>
+    public static string? LiveKernelCode(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return value;
+        var v = value.Trim();
+        var digits = v.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? v[2..] : v;
+        if (!uint.TryParse(digits, System.Globalization.NumberStyles.HexNumber, null, out var code)) return v;
+        var stop = EventTriage.Core.Crashes.StopCodes.Lookup(code);
+        return stop.Name == "UNKNOWN_STOP_CODE" ? v : $"{v} ({stop.Name})";
+    }
 
     /// <summary>
     /// Service Control Manager stores error codes as insertion strings like "%%1053" or, for HRESULTs,

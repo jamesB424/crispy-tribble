@@ -109,15 +109,48 @@
       "fix": "Set the page file to 'System managed' on C: and make sure there's free space, so the next crash leaves a dump."
     },
     {
+      "source": "volmgr",
+      "eventIds": [46],
+      "log": "System",
+      "category": "BSOD / unexpected shutdown",
+      "severity": "Low",
+      "title": "Crash dumps not set up",
+      "explanation": "At boot Windows couldn't set up crash dump writing, so a blue screen would leave no dump to diagnose. Often harmless on PCs with dumps turned off, but it matters if this PC is crashing.",
+      "fix": "System Properties > Advanced > Startup and Recovery: set 'Write debugging information' to 'Automatic memory dump', and set the page file on C: to 'System managed'."
+    },
+    {
+      "source": "Kernel-Power",
+      "eventIds": [41],
+      "log": "System",
+      "data": { "BugcheckCode": "^0$" },
+      "category": "BSOD / unexpected shutdown",
+      "severity": "High",
+      "title": "Unexpected restart (no blue screen)",
+      "explanation": "The PC restarted without shutting down cleanly and no blue screen was recorded (bugcheck code 0). That means power was cut, the power button was held, or the PC froze so hard it couldn't write a crash.",
+      "details": "No blue screen (bugcheck 0)",
+      "fix": "Usually power: check the PSU and UPS, power cables and wall socket, CPU/GPU temperatures, and ask whether someone held the power button. If it happens under load (games), suspect the PSU or GPU power draw first. If graphics errors come just before it (see Findings), a GPU driver hang that froze the PC is the other suspect."
+    },
+    {
+      "source": "Kernel-Power",
+      "eventIds": [41],
+      "log": "System",
+      "data": { "BugcheckCode": "[1-9a-f]" },
+      "category": "BSOD / unexpected shutdown",
+      "severity": "Critical",
+      "title": "Unexpected restart after blue screen",
+      "explanation": "The PC restarted without shutting down cleanly and recorded a blue screen stop code.",
+      "details": "Stop code {BugcheckCode|bugcheck}",
+      "fix": "Look up the stop code (see Crash dumps and the Blue screens health check), open the dump with WinDbg (!analyze -v), and update or roll back the driver it names."
+    },
+    {
       "source": "Kernel-Power",
       "eventIds": [41],
       "log": "System",
       "category": "BSOD / unexpected shutdown",
       "severity": "High",
       "title": "Unexpected restart",
-      "explanation": "The PC rebooted without shutting down cleanly. Bugcheck code 0 usually means power loss, a held power button, or a hard hang; a non-zero code means a BSOD.",
-      "details": "Bugcheck code {BugcheckCode|bugcheck}",
-      "fix": "If the bugcheck code is 0, check the PSU/UPS, power cables, overheating and whether someone held the power button. Otherwise treat it as a BSOD."
+      "explanation": "The PC restarted without shutting down cleanly. The event doesn't say whether there was a blue screen.",
+      "fix": "Check for crash dumps and BugCheck events at the same time; if there are none, treat it as a power problem (PSU, UPS, cables, temperatures)."
     },
     {
       "sources": ["BugCheck", "Microsoft-Windows-WER-SystemErrorReporting"],
@@ -137,9 +170,9 @@
       "category": "BSOD / unexpected shutdown",
       "severity": "High",
       "title": "Unexpected shutdown",
-      "explanation": "The previous shutdown was unexpected (power loss, crash, or forced power-off). Check for matching Kernel-Power 41 or BugCheck events.",
+      "explanation": "The previous shutdown was unexpected (power loss, crash, or forced power-off). EventTriage pairs it with the Kernel-Power 41 from the same restart; see Findings for the cause.",
       "details": "Previous shutdown at {#0} on {#1}",
-      "fix": "Match it to a Kernel-Power 41 or BugCheck event at the same time to tell power loss from a crash."
+      "fix": "Follow the fix for the matching restart in Findings (power problem if there was no blue screen, driver or hardware if there was)."
     },
     {
       "source": "WHEA-Logger",
@@ -211,6 +244,7 @@
       "source": "Service Control Manager",
       "eventIds": [7023],
       "log": "System",
+      "notData": { "param2": "(^|%%)1115$", "param1": "^Downloaded Maps Manager$" },
       "category": "Service failures",
       "severity": "Medium",
       "title": "Service terminated with error",
@@ -339,6 +373,7 @@
       "source": "Microsoft-Windows-WindowsUpdateClient",
       "eventIds": [20],
       "log": "System",
+      "notData": { "updateTitle": "^[0-9A-Z]{12}-" },
       "category": "Windows Update",
       "severity": "Medium",
       "title": "Windows Update install failed",
@@ -361,13 +396,44 @@
     },
     {
       "source": "nvlddmkm",
-      "eventIds": [13, 14, 153],
+      "eventIds": [153],
       "log": "System",
       "category": "Display / drivers",
       "severity": "Medium",
+      "title": "NVIDIA GPU reset",
+      "explanation": "The NVIDIA driver reset the GPU after it stopped responding (a TDR). Games or the screen freeze briefly or crash. Usually driver, overclock, heat or power delivery.",
+      "fix": "Clean-install the NVIDIA driver (DDU, then the latest Game Ready or Studio), remove GPU overclocks and undervolts, check temperatures and the PSU's PCIe power cables.",
+      "escalateAtCount": 3
+    },
+    {
+      "source": "nvlddmkm",
+      "eventIds": [13, 14],
+      "log": "System",
+      "category": "Display / drivers",
+      "severity": "Medium",
+      "title": "NVIDIA graphics exception",
+      "explanation": "The NVIDIA driver caught an error from the GPU itself (event 13 graphics exception, 14 an internal driver error). A few after a game crash are common; many point at an unstable overclock, VRAM or the driver.",
+      "fix": "Remove GPU overclocks (including factory 'OC' modes in MSI Afterburner etc.), clean-install the driver, and test with another driver version.",
+      "escalateAtCount": 10
+    },
+    {
+      "source": "nvlddmkm",
+      "anyEventId": true,
+      "log": "System",
+      "category": "Display / drivers",
+      "severity": "Low",
       "title": "NVIDIA driver error",
-      "explanation": "The NVIDIA driver reported an error or a GPU reset. Often driver-related, sometimes heat, power or a failing card.",
-      "fix": "Clean-install the NVIDIA driver (DDU, then the latest Studio/Game Ready), check temperatures and the PSU, and test with a different driver version.",
+      "explanation": "The NVIDIA display driver logged an error.",
+      "fix": "Update or clean-install the NVIDIA driver (DDU first) and check GPU temperatures."
+    },
+    {
+      "sources": ["amdkmdag", "amdkmdap", "amdwddmg", "atikmdag", "atikmpag", "amdfendr", "amdlog"],
+      "anyEventId": true,
+      "category": "Display / drivers",
+      "severity": "Medium",
+      "title": "AMD graphics driver error",
+      "explanation": "The AMD Radeon display driver logged an error. Together with display driver resets or LiveKernelEvent 141 it usually means a driver timeout: driver version, GPU tuning (overclock/undervolt, 'Performance Tuning' in Adrenalin), heat or power.",
+      "fix": "Reset GPU tuning to default in AMD Software, clean-install the recommended (not optional) Adrenalin driver with AMD Cleanup Utility or DDU, turn off MPO/hardware-accelerated GPU scheduling if crashes are in games, and check the PSU.",
       "escalateAtCount": 5
     },
     {
@@ -378,8 +444,10 @@
       "category": "Display / drivers",
       "severity": "Medium",
       "title": "Live kernel event (driver hang)",
-      "explanation": "Windows recorded a serious driver or hardware hang that it recovered from without a blue screen. Code 141 or 117 means the graphics driver; others can be USB, Wi-Fi or storage.",
-      "fix": "Note the code in the message, update the matching driver (graphics for 141/117) and BIOS, and check C:\\Windows\\LiveKernelReports for dumps."
+      "explanation": "Windows recorded a serious driver or hardware hang that it recovered from without a blue screen. Codes 141, 117, 1a8 and 1b8 are the graphics driver (timeouts and black screens); 144 is USB; others vary (the code is decoded below when known).",
+      "details": "Code {#5|livekernel}",
+      "fix": "For graphics codes, update or clean-install the GPU driver and remove GPU tuning; for others, update the matching driver and BIOS. The dumps are in C:\\Windows\\LiveKernelReports (see GPU findings).",
+      "escalateAtCount": 3
     },
     {
       "sources": ["Microsoft-Windows-CertificateServicesClient-AutoEnrollment", "AutoEnrollment"],
@@ -424,6 +492,33 @@
     }
   ],
   "ignore": [
+    {
+      "source": "Microsoft-Windows-WindowsUpdateClient",
+      "eventIds": [20],
+      "log": "System",
+      "data": { "updateTitle": "^[0-9A-Z]{12}-" },
+      "reason": "A Microsoft Store app update failed, usually because the app was open (0x80073D02, 'resources in use'). The Store retries on its own."
+    },
+    {
+      "source": "Service Control Manager",
+      "eventIds": [7023],
+      "log": "System",
+      "data": { "param2": "(^|%%)1115$" },
+      "reason": "A service stopped with 'a system shutdown is in progress' (error 1115) because Windows was shutting down. Expected."
+    },
+    {
+      "source": "Service Control Manager",
+      "eventIds": [7023],
+      "log": "System",
+      "data": { "param1": "^Downloaded Maps Manager$" },
+      "reason": "Downloaded Maps Manager (MapsBroker) stops with error 50 on PCs that never use offline maps. Harmless; set the service to Manual or Disabled to silence it."
+    },
+    {
+      "source": "DistributedCOM",
+      "eventIds": [10005],
+      "log": "System",
+      "reason": "DCOM tried to start a service that is disabled. Harmless unless the named service should be running."
+    },
     {
       "source": "DistributedCOM",
       "eventIds": [10016],

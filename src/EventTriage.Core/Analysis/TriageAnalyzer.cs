@@ -16,10 +16,13 @@ public sealed class TriageAnalyzer(RuleEngine engine)
         bool isElevated = false,
         IReadOnlyList<LogCollectionStatus>? logStatuses = null,
         IReadOnlyList<EventTriage.Core.Health.HealthCheck>? health = null,
-        EventTriage.Core.Crashes.CrashInsight? crashes = null)
+        EventTriage.Core.Crashes.CrashInsight? crashes = null,
+        EventTriage.Core.Gpu.GpuInsight? gpu = null)
     {
         if (crashes is not null)
             health = [.. health ?? [], .. EventTriage.Core.Crashes.CrashEvaluator.Checks(crashes)];
+        if (gpu is not null)
+            health = [.. health ?? [], .. EventTriage.Core.Gpu.GpuEvaluator.Checks(gpu, collectedAt)];
         var events = new List<TriageEvent>();
         var ignored = new List<TriageEvent>();
         foreach (var e in collected)
@@ -45,6 +48,7 @@ public sealed class TriageAnalyzer(RuleEngine engine)
         var groups = BuildGroups(events);
 
         var categories = BuildCategories(events);
+        var findings = FindingsBuilder.Build(events, crashes, gpu);
 
         return new TriageResult
         {
@@ -60,7 +64,9 @@ public sealed class TriageAnalyzer(RuleEngine engine)
             LogStatuses = logStatuses ?? [],
             Health = health ?? [],
             Crashes = crashes,
-            TopIssuesLine = BuildTopIssuesLine(categories, health ?? []),
+            Gpu = gpu,
+            Findings = findings,
+            TopIssuesLine = BuildTopIssuesLine(categories, health ?? [], findings: findings),
         };
     }
 
@@ -132,10 +138,13 @@ public sealed class TriageAnalyzer(RuleEngine engine)
     /// e.g. "Top issues: Free space C: 3% free, Blue screen (BSOD) x2, Bad block on disk x14".
     /// Red health checks come first, then event issues by severity and count.
     /// </summary>
-    public static string BuildTopIssuesLine(IReadOnlyList<CategorySummary> categories, IReadOnlyList<EventTriage.Core.Health.HealthCheck>? health = null, int max = 3)
+    public static string BuildTopIssuesLine(IReadOnlyList<CategorySummary> categories, IReadOnlyList<EventTriage.Core.Health.HealthCheck>? health = null, int max = 3,
+        IReadOnlyList<Finding>? findings = null)
     {
+        // A red finding ("Power loss at 18:20") says more than the raw event counts it was built from.
+        var lead = (findings ?? []).Where(f => f.Severity == StatusColor.Red).Take(1).Select(f => f.Title);
         var redHealth = (health ?? []).Where(h => h.Status == StatusColor.Red).Select(h => h.Text);
-        var top = redHealth.Concat(categories
+        var top = lead.Concat(redHealth).Concat(categories
             .SelectMany(c => c.Issues)
             .OrderByDescending(i => i.EffectiveSeverity)
             .ThenByDescending(i => i.Count)

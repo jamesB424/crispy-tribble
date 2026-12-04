@@ -40,6 +40,23 @@ public sealed class TriageResult
     /// <summary>Crash dumps, stability index and recent software changes. Null if not collected.</summary>
     public EventTriage.Core.Crashes.CrashInsight? Crashes { get; init; }
 
+    /// <summary>Graphics adapters, live dumps and vendor logs. Null if not collected.</summary>
+    public EventTriage.Core.Gpu.GpuInsight? Gpu { get; init; }
+
+    /// <summary>Conclusions drawn across sources (restarts paired with their cause, GPU trouble, driver changes).</summary>
+    public IReadOnlyList<Finding> Findings { get; init; } = [];
+
+    /// <summary>"Kernel-EventTracing 2 x5, SideBySide 33 x2", for events no rule or ignore entry matched.</summary>
+    public string UnmatchedSummary(int max = 5)
+    {
+        var parts = Events.Where(e => e.Flag is null)
+            .GroupBy(e => (e.DisplaySource, e.EventId))
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key.DisplaySource, StringComparer.OrdinalIgnoreCase)
+            .Select(g => $"{g.Key.DisplaySource} {g.Key.EventId} x{g.Count()}")
+            .ToList();
+        return parts.Count <= max ? string.Join(", ", parts) : string.Join(", ", parts.Take(max)) + $", +{parts.Count - max} more";
+    }
+
     public int FlaggedCount => Events.Count(e => e.Flag is not null);
 
     /// <summary>Worst of the event categories and the known health checks.</summary>

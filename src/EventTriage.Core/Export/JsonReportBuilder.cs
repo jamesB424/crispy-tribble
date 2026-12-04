@@ -43,6 +43,8 @@ public static class JsonReportBuilder
             elevated = result.IsElevated,
             overall = result.OverallStatus,
             topIssues = result.TopIssuesLine,
+            findings = result.Findings.Select(f => new { status = f.Severity.ToString(), title = f.Title, detail = f.Detail, fix = f.Fix, time = f.Time }),
+            unmatchedTop = result.UnmatchedSummary(10),
             flaggedCount = result.FlaggedCount,
             unmatchedCount = result.Events.Count(e => e.Flag is null),
             harmlessHidden = result.IgnoredEvents.Count,
@@ -73,6 +75,23 @@ public static class JsonReportBuilder
                 notSeenSince = comparison.NotSeenSince,
                 healthChanges = comparison.HealthChanges,
             },
+            gpu = result.Gpu is not { } g ? null : new
+            {
+                adapters = g.Adapters.Select(a => new { name = a.Name, vendor = a.Vendor.ToString(), driverVersion = a.DriverVersion, driverDate = a.DriverDate, problemCode = a.ProblemCode }),
+                liveDumps = g.LiveDumps.OrderByDescending(d => d.Dump.Time).Select(d => new
+                {
+                    time = d.Dump.Time, component = d.Component, path = d.Dump.Path, stopCode = $"0x{d.Dump.BugcheckCode:X8}",
+                    name = d.Dump.Stop.Name, graphics = d.IsGraphics,
+                }),
+                olderLiveDumps = g.OlderLiveDumpCount,
+                vendorFiles = g.VendorLogs.Select(f => new
+                {
+                    vendor = f.Vendor.ToString(), path = f.Path, lastWrite = f.LastWrite, size = f.Size, isDump = f.IsDump, errorLines = f.ErrorCount,
+                    samples = f.Samples.Select(l => new { time = l.Time, text = l.Text }),
+                }),
+                searchedFolders = g.SearchedFolders,
+                notes = g.Notes,
+            },
             crashes = result.Crashes is not { } cr ? null : new
             {
                 stabilityIndex = cr.StabilityIndex,
@@ -88,7 +107,7 @@ public static class JsonReportBuilder
                     fix = d.Stop.Fix,
                     parameters = d.Parameters.Select(p => $"0x{p:X}"),
                 }),
-                changes = cr.Changes.OrderByDescending(c => c.Time).Select(c => new { time = c.Time, product = c.Product, source = c.Source, message = c.Message }),
+                changes = cr.Changes.OrderByDescending(c => c.Time).Select(c => new { time = c.Time, product = c.Product, source = c.Source, message = c.Message, isStoreApp = c.IsStoreApp }),
                 notes = cr.Notes,
             },
             health = result.Health.Select(h => new

@@ -112,6 +112,15 @@ jobs:
             $lines += @($c.notes | ForEach-Object { "Note: $_" })
             Write-Output "::notice title=CLI crash insight::$($lines -join '%0A')"
           }
+          $g = $r.gpu
+          if ($g) {
+            $lines = @($g.adapters | ForEach-Object { "$($_.name) driver $($_.driverVersion) ($($_.driverDate)) vendor=$($_.vendor) problem=$($_.problemCode)" })
+            $lines += "liveDumps=$(@($g.liveDumps).Count) vendorFiles=$(@($g.vendorFiles).Count) searched=$($g.searchedFolders -join ', ')"
+            $lines += @($g.notes | ForEach-Object { "Note: $_" })
+            Write-Output "::notice title=CLI GPU::$($lines -join '%0A')"
+          }
+          $f = @($r.findings | ForEach-Object { "[$($_.status)] $($_.title)" })
+          Write-Output "::notice title=CLI findings::$(if ($f) { $f -join '%0A' } else { 'none' }) | unmatched: $($r.unmatchedTop)"
           # The checks above passed; don't let the deliberate non-zero exits leak into the step result.
           exit 0
 
