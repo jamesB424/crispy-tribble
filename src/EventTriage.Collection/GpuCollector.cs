@@ -28,7 +28,8 @@ public static class GpuCollector
     public static GpuInsight Collect(string? computerName, TimeWindow window, DateTime now, CancellationToken ct = default)
     {
         var remote = CollectionRequest.IsRemoteName(computerName) ? computerName!.Trim() : null;
-        var since = now - window.Duration;
+        var since = window.StartAt(now);
+        var until = window.EndAt(now);
         var notes = new List<string>();
 
         var adaptersTask = Task.Run(() => Adapters(remote ?? ".", notes), ct);
@@ -46,7 +47,7 @@ public static class GpuCollector
             {
                 Adapters = adapters.adapters,
                 AdaptersChecked = adapters.ok,
-                LiveDumps = live.Where(d => d.Dump.Time >= since).OrderByDescending(d => d.Dump.Time).ToList(),
+                LiveDumps = live.Where(d => d.Dump.Time >= since && d.Dump.Time <= until).OrderByDescending(d => d.Dump.Time).ToList(),
                 OlderLiveDumpCount = live.Count(d => d.Dump.Time < since),
                 VendorLogs = logs,
                 SearchedFolders = searched,

@@ -31,6 +31,8 @@ public sealed class EventLogCollector : IEventCollector
 
     private static CollectionResult Collect(CollectionRequest request, IProgress<CollectionProgress>? progress, CancellationToken ct)
     {
+        if (request.IsFromFiles) return CollectFiles(request, progress, ct);
+
         using var session = request.IsRemote ? new EventLogSession(request.ComputerName!.Trim()) : new EventLogSession();
         if (request.IsRemote)
         {
@@ -90,20 +92,52 @@ public sealed class EventLogCollector : IEventCollector
         return new CollectionResult(events, statuses);
     }
 
+    /// <summary>
+    /// Reads saved .evtx files: Critical/Error events, every rule's event IDs (the file may hold any log) and the
+    /// timeline markers, with no time limit. Newest events first, capped per file like a live log.
+    /// </summary>
+    private static CollectionResult CollectFiles(CollectionRequest request, IProgress<CollectionProgress>? progress, CancellationToken ct)
+    {
+        using var session = new EventLogSession();
+        var events = new List<TriageEvent>();
+        var statuses = new List<LogCollectionStatus>();
+        var ids = request.Engine.RuleSet.Rules.SelectMany(r => r.EventIds).Distinct().ToList();
+        for (var i = 0; i < request.Files.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var path = Path.GetFullPath(request.Files[i]);
+            var name = Path.GetFileName(path);
+            var basePercent = 100.0 * i / request.Files.Count;
+            if (!File.Exists(path))
+            {
+                statuses.Add(new LogCollectionStatus(name, LogOutcome.NotFound, 0, "file not found"));
+                continue;
+            }
+            progress?.Report(new CollectionProgress($"Reading {name}...", events.Count, basePercent));
+            statuses.Add(ReadLog(session, "file://" + path, request, ErrorLevels, ids, events, progress, basePercent, ct,
+                displayName: name, pathType: PathType.FilePath, timeline: true));
+        }
+        progress?.Report(new CollectionProgress($"Read {events.Count:N0} events.", events.Count, 100));
+        return new CollectionResult(events, statuses);
+    }
+
     private static LogCollectionStatus ReadLog(
         EventLogSession session, string log, CollectionRequest request, int[]? levels, IReadOnlyList<int> ids,
-        List<TriageEvent> sink, IProgress<CollectionProgress>? progress, double basePercent, CancellationToken ct)
+        List<TriageEvent> sink, IProgress<CollectionProgress>? progress, double basePercent, CancellationToken ct,
+        string? displayName = null, PathType pathType = PathType.LogName, bool timeline = false)
     {
+        var fromFile = pathType == PathType.FilePath;
+        var shownName = displayName ?? log;
         var count = 0;
         var malformed = 0;
         var truncated = false;
         try
         {
             // Boots, shutdowns, installed updates, drivers and services are Information events: ask for them by provider.
-            var markers = log.Equals("System", StringComparison.OrdinalIgnoreCase) ? EventTriage.Core.Analysis.TimelineMarkers.SystemConditions : null;
-            var xml = EventQueryBuilder.BuildStructuredQuery(log, request.Window.Duration, levels, ids, markers);
+            var markers = timeline || log.Equals("System", StringComparison.OrdinalIgnoreCase) ? EventTriage.Core.Analysis.TimelineMarkers.SystemConditions : null;
+            var xml = EventQueryBuilder.BuildStructuredQuery(log, fromFile ? null : request.Window.Duration, request.Window.EndOffset, levels, ids, markers);
             // Path is ignored for structured queries (they name the log), but passing it keeps errors readable.
-            var query = new EventLogQuery(log, PathType.LogName, xml)
+            var query = new EventLogQuery(fromFile ? log["file://".Length..] : log, pathType, xml)
             {
                 Session = session,
                 ReverseDirection = true, // newest first, so the cap keeps the most recent events
@@ -130,14 +164,14 @@ public sealed class EventLogCollector : IEventCollector
                 if (record is null) break;
                 using (record)
                 {
-                    var e = Convert(record, log, request.ComputerName);
+                    var e = Convert(record, fromFile ? "" : log, request.ComputerName);
                     if (e is null) { malformed++; continue; }
                     sink.Add(e);
                     count++;
                 }
 
                 if (count % 250 == 0)
-                    progress?.Report(new CollectionProgress($"Reading {log} log ({count:N0} events)...", sink.Count, basePercent));
+                    progress?.Report(new CollectionProgress($"Reading {shownName}{(fromFile ? "" : " log")} ({count:N0} events)...", sink.Count, basePercent));
 
                 if (count >= request.MaxEventsPerLog)
                 {
@@ -149,7 +183,7 @@ public sealed class EventLogCollector : IEventCollector
             var note = new List<string>();
             if (truncated) note.Add($"stopped at {request.MaxEventsPerLog:N0} events, newest kept");
             if (malformed > 0) note.Add($"{malformed} unreadable event(s) skipped");
-            return new LogCollectionStatus(log, LogOutcome.Success, count, note.Count > 0 ? string.Join("; ", note) : null)
+            return new LogCollectionStatus(shownName, LogOutcome.Success, count, note.Count > 0 ? string.Join("; ", note) : null)
             {
                 MalformedCount = malformed,
                 Truncated = truncated,
@@ -161,18 +195,18 @@ public sealed class EventLogCollector : IEventCollector
         }
         catch (EventLogNotFoundException ex)
         {
-            return new LogCollectionStatus(log, LogOutcome.NotFound, count, ex.Message);
+            return new LogCollectionStatus(shownName, LogOutcome.NotFound, count, ex.Message);
         }
         catch (UnauthorizedAccessException)
         {
             var msg = log == "Security"
                 ? "access denied; reading the Security log needs administrator rights"
                 : "access denied";
-            return new LogCollectionStatus(log, LogOutcome.AccessDenied, count, msg);
+            return new LogCollectionStatus(shownName, LogOutcome.AccessDenied, count, msg);
         }
         catch (EventLogException ex)
         {
-            return new LogCollectionStatus(log, LogOutcome.Failed, count, ex.Message);
+            return new LogCollectionStatus(shownName, LogOutcome.Failed, count, ex.Message);
         }
     }
 

@@ -125,10 +125,21 @@ public static class HealthEvaluator
         if (defender is null && thirdParty.Count == 0)
             return HealthCheck.Unknown(name, "Couldn't read Defender or Security Center status");
 
-        return new HealthCheck(name, StatusColor.Red, "No active antivirus found",
-            defender is null ? null : $"Defender: {DescribeDefender(defender)}",
-            "Turn Defender real-time protection back on, or check the installed antivirus is running and licensed.");
+        // Say exactly what's off, so the headline and the detail line agree.
+        if (defender is { AntivirusEnabled: true, RealTimeProtectionEnabled: not true })
+            return new HealthCheck(name, StatusColor.Red, "Real-time protection is off",
+                "Microsoft Defender is installed, but real-time protection is turned off and no other antivirus is active." +
+                (string.IsNullOrWhiteSpace(defender.RunningMode) ? "" : $" Defender mode: {defender.RunningMode}."),
+                "Turn real-time protection back on in Windows Security (Virus & threat protection > Manage settings), " +
+                "and check no policy or tool has switched it off.");
+
+        return new HealthCheck(name, StatusColor.Red, "No antivirus running",
+            defender is null ? "No antivirus product reported as enabled." : $"Microsoft Defender is {DescribeDefenderPlain(defender)}, and no other antivirus is active.",
+            "Turn Microsoft Defender back on in Windows Security, or check the installed antivirus is running and licensed.");
     }
+
+    private static string DescribeDefenderPlain(DefenderInfo d) =>
+        d.AntivirusEnabled == false ? "turned off" : d.RunningMode is { Length: > 0 } m ? $"in {m} mode" : "not running";
 
     // Careful: "Bitdefender" also contains "defender".
     private static bool IsDefender(string name) =>

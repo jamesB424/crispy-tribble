@@ -48,26 +48,14 @@ public static class Program
             if (options.IsFleet)
                 return await ScanFleet(options, engine, Info, cts.Token);
             var elevated = ElevationService.IsElevated();
-            var request = new CollectionRequest
-            {
-                Window = options.Window,
-                Engine = engine,
-                ComputerName = options.ComputerName,
-            };
-            request = request with
-            {
-                IncludeSecurity = request.IsRemote || elevated,
-                SecuritySkipReason = "not running as administrator",
-            };
-            if (!request.IncludeSecurity)
+            var window = options.ResolveWindow(DateTime.Now);
+            var remote = CollectionRequest.IsRemoteName(options.ComputerName);
+            if (options.Files.Count == 0 && !remote && !elevated)
                 Info("Note: not elevated, so the Security log (failed logons, lockouts) is skipped. Run as administrator to include it.");
 
-            var target = request.IsRemote ? options.ComputerName!.Trim() : Environment.MachineName;
-            Info($"Scanning {target}, {options.Window.Label.ToLowerInvariant()}...");
-
-            var machineTask = Task.Run(() => request.IsRemote
-                ? MachineInfoProvider.GetRemote(target)
-                : MachineInfoProvider.GetLocal());
+            var target = options.Files.Count > 0 ? string.Join(", ", options.Files.Select(Path.GetFileName))
+                : remote ? options.ComputerName!.Trim() : Environment.MachineName;
+            Info(options.Files.Count > 0 ? $"Reading {target}..." : $"Scanning {target}, {window.Label.ToLowerInvariant()}...");
 
             var lastLine = "";
             var progress = new SyncProgress<CollectionProgress>(p =>
@@ -76,25 +64,15 @@ public static class Program
                 lastLine = p.Message;
             });
 
-            var healthTask = options.SkipHealth
-                ? Task.FromResult<IReadOnlyList<EventTriage.Core.Health.HealthCheck>>([])
-                : Task.Run(async () => HealthCollector.Collect(options.ComputerName, (await machineTask).Uptime, cts.Token));
-
-            var crashTask = options.SkipHealth
-                ? Task.FromResult<EventTriage.Core.Crashes.CrashInsight?>(null)
-                : Task.Run<EventTriage.Core.Crashes.CrashInsight?>(() => CrashCollector.Collect(options.ComputerName, options.Window, DateTime.Now, cts.Token));
-
-            var gpuTask = options.SkipHealth
-                ? Task.FromResult<EventTriage.Core.Gpu.GpuInsight?>(null)
-                : Task.Run<EventTriage.Core.Gpu.GpuInsight?>(() => GpuCollector.Collect(options.ComputerName, options.Window, DateTime.Now, cts.Token));
-
-            var collected = await new EventLogCollector().CollectAsync(request, options.Quiet ? null : progress, cts.Token);
-            var machine = await machineTask;
-            if (!options.SkipHealth) Info("  Checking disk, update and antivirus health...");
-            var health = await healthTask;
-            var crashes = await crashTask;
-            var gpu = await gpuTask;
-            var result = new TriageAnalyzer(engine).Analyze(collected.Events, machine, options.Window, DateTime.Now, elevated, collected.LogStatuses, health, crashes, gpu);
+            var scan = new ScanRequest
+            {
+                ComputerName = options.ComputerName,
+                Window = window,
+                SkipHealth = options.SkipHealth,
+                Files = options.Files,
+                IsElevated = elevated,
+            };
+            var result = await Scanner.ScanAsync(engine, scan, options.Quiet ? null : progress, cts.Token, step => Info("  " + step + "."));
 
             BaselineComparison? comparison = null;
             if (options.BaselinePath is { } baselinePath)
@@ -184,10 +162,11 @@ public static class Program
             return CliOptions.ExitCodes.BadArguments;
         }
 
-        info($"Scanning {names.Count} computer(s), {options.Window.Label.ToLowerInvariant()}, {options.Parallel} at a time...");
+        var window = options.ResolveWindow(DateTime.Now);
+        info($"Scanning {names.Count} computer(s), {window.Label.ToLowerInvariant()}, {options.Parallel} at a time...");
         var finished = 0;
         var gate = new object();
-        var rows = await FleetScanner.ScanAsync(engine, names, options.Window, options.SkipHealth, options.Parallel, row =>
+        var rows = await FleetScanner.ScanAsync(engine, names, window, options.SkipHealth, options.Parallel, row =>
         {
             lock (gate)
             {
@@ -215,10 +194,10 @@ public static class Program
 
         var output = options.Format switch
         {
-            OutputFormat.Json => FleetReport.Json(rows, options.Window, at),
+            OutputFormat.Json => FleetReport.Json(rows, window, at),
             OutputFormat.Csv => FleetReport.Csv(rows),
-            OutputFormat.Html => FleetReport.Html(rows, options.Window, at, links),
-            _ => FleetReport.Text(rows, options.Window, at),
+            OutputFormat.Html => FleetReport.Html(rows, window, at, links),
+            _ => FleetReport.Text(rows, window, at),
         };
         if (options.OutputPath is { } path)
         {

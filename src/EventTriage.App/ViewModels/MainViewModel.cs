@@ -20,22 +20,69 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly UserSettings _settings;
     private TriageAnalyzer _analyzer = null!;
     private CancellationTokenSource? _searchDebounce;
+    private readonly IUpdateChecker _updates;
     private Dictionary<TriageEvent, EventViewModel> _eventVms = new();
 
-    public MainViewModel(IEventCollector collector, IUiServices ui, string rulesPath, StartupOptions options, UserSettings settings, bool isElevated)
+    public MainViewModel(IEventCollector collector, IUiServices ui, string rulesPath, StartupOptions options, UserSettings settings, bool isElevated,
+        IUpdateChecker? updates = null)
     {
         _collector = collector;
         _ui = ui;
         _rulesPath = rulesPath;
         _settings = settings;
+        _updates = updates ?? new GitHubUpdateChecker();
         IsElevated = isElevated;
         IsDarkMode = settings.DarkMode ?? false;
         ComputerName = options.ComputerName ?? "";
         SelectedWindow = options.Window;
+        RecentComputers = new ObservableCollection<string>(settings.RecentComputers ?? []);
         LoadRules();
     }
 
-    public IReadOnlyList<TimeWindow> TimeWindows => TimeWindow.All;
+    public IReadOnlyList<TimeWindow> TimeWindows => TimeWindow.Choices;
+
+    /// <summary>Computers scanned before, newest first (the drop-down next to the Computer box).</summary>
+    public ObservableCollection<string> RecentComputers { get; }
+
+    /// <summary>From/To date pickers, shown while "Custom range..." is selected.</summary>
+    [ObservableProperty]
+    private DateTime? _customFrom = DateTime.Today.AddDays(-7);
+
+    [ObservableProperty]
+    private DateTime? _customTo = DateTime.Today;
+
+    public bool IsCustomWindow => SelectedWindow.IsCustom;
+
+    /// <summary>What each finished scan stage said, shown on the Overview while scanning.</summary>
+    public ObservableCollection<string> ScanSteps { get; } = [];
+
+    /// <summary>The .evtx files the current result came from, or empty for a live scan.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FileBannerText), nameof(ShowSecurityBanner))]
+    private IReadOnlyList<string> _loadedFiles = [];
+
+    public string? FileBannerText => LoadedFiles.Count == 0 ? null
+        : $"Showing a saved log: {string.Join(", ", LoadedFiles.Select(Path.GetFileName))}. Health checks, crash dumps and graphics checks describe a live PC, so they're not included.";
+
+    /// <summary>Hourly or daily bars for the Overview's activity strip.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActivity))]
+    private IReadOnlyList<ActivityBarViewModel> _activityBars = [];
+
+    public bool HasActivity => ActivityBars.Count > 0;
+
+    [ObservableProperty]
+    private string _activityStartText = "";
+
+    [ObservableProperty]
+    private string _activityEndText = "";
+
+    /// <summary>"Update available" text after the user checks; null hides the link.</summary>
+    [ObservableProperty]
+    private string? _updateText;
+
+    [ObservableProperty]
+    private string? _updateUrl;
 
     public bool IsElevated { get; }
     public string ElevationText => IsElevated ? "Running as administrator" : "Standard user";
@@ -45,10 +92,13 @@ public sealed partial class MainViewModel : ObservableObject
     private string _computerName = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCustomWindow))]
     private TimeWindow _selectedWindow = TimeWindow.OneDay;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ReloadRulesCommand), nameof(CopySummaryCommand), nameof(ExportCsvCommand), nameof(ExportHtmlCommand), nameof(SaveBaselineCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ReloadRulesCommand), nameof(CopySummaryCommand), nameof(ExportCsvCommand), nameof(ExportHtmlCommand),
+        nameof(SaveBaselineCommand), nameof(OpenFilesCommand), nameof(OpenCompareCommand), nameof(ScanCommand))]
+    [NotifyPropertyChangedFor(nameof(IsAllClear))]
     private bool _isBusy;
 
     [ObservableProperty]
@@ -68,7 +118,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasResult), nameof(EventsTabText))]
-    [NotifyCanExecuteChangedFor(nameof(CopySummaryCommand), nameof(ExportCsvCommand), nameof(ExportHtmlCommand), nameof(SaveBaselineCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CopySummaryCommand), nameof(ExportCsvCommand), nameof(ExportHtmlCommand), nameof(SaveBaselineCommand), nameof(OpenCompareCommand))]
+    [NotifyPropertyChangedFor(nameof(IsAllClear))]
     private TriageResult? _result;
 
     [ObservableProperty]
@@ -84,8 +135,10 @@ public sealed partial class MainViewModel : ObservableObject
     private ObservableCollection<GroupViewModel> _groups = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ProblemHealth), nameof(FineHealthText))]
+    [NotifyPropertyChangedFor(nameof(ProblemHealth), nameof(FineHealthText), nameof(HasHealth))]
     private IReadOnlyList<HealthItemViewModel> _health = [];
+
+    public bool HasHealth => Health.Count > 0;
 
     /// <summary>Health checks that aren't green, shown as cards. The green ones collapse into <see cref="FineHealthText"/>.</summary>
     public IReadOnlyList<HealthItemViewModel> ProblemHealth => Health.Where(h => !h.IsUnknown && h.Status != StatusColor.Green).ToList();
@@ -114,8 +167,15 @@ public sealed partial class MainViewModel : ObservableObject
     private string _topIssuesLine = "Not scanned yet.";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusGlyph))]
+    [NotifyPropertyChangedFor(nameof(StatusGlyph), nameof(IsAllClear))]
     private StatusColor _overallStatus = StatusColor.Green;
+
+    /// <summary>Nothing to fix: the Overview shows a friendly all-clear panel instead of empty space.</summary>
+    public bool IsAllClear => Result is not null && !HasProblemCards && OverallStatus == StatusColor.Green && !IsBusy;
+
+    /// <summary>"Showing: App crashes / hangs" above the event list when a chip or filter is on.</summary>
+    [ObservableProperty]
+    private string? _activeFilterText;
 
     [ObservableProperty]
     private string _statusText = "";
@@ -184,7 +244,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>Findings and the health checks that aren't fine, as icon cards for the Overview.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasProblemCards))]
+    [NotifyPropertyChangedFor(nameof(HasProblemCards), nameof(IsAllClear))]
     private IReadOnlyList<ProblemCardViewModel> _problemCards = [];
 
     public bool HasProblemCards => ProblemCards.Count > 0;
@@ -220,7 +280,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Security is skipped locally without elevation; remote access depends on rights on that machine.</summary>
     public bool IsRemote => CollectionRequest.IsRemoteName(ComputerName);
 
-    public bool ShowSecurityBanner => !IsElevated && !IsRemote;
+    public bool ShowSecurityBanner => !IsElevated && !IsRemote && LoadedFiles.Count == 0;
 
     public string RulesPath => _rulesPath;
 
@@ -231,63 +291,59 @@ public sealed partial class MainViewModel : ObservableObject
         _analyzer = new TriageAnalyzer(new RuleEngine(set));
     }
 
-    [RelayCommand(IncludeCancelCommand = true)]
-    private async Task ScanAsync(CancellationToken ct)
+    private bool CanScan() => !IsBusy;
+
+    [RelayCommand(IncludeCancelCommand = true, CanExecute = nameof(CanScan))]
+    private Task ScanAsync(CancellationToken ct) => RunScanAsync([], ct);
+
+    /// <summary>Reads saved .evtx files (from the Open button, drag and drop, or the command line).</summary>
+    public Task OpenFilesAsync(IReadOnlyList<string> files) =>
+        IsBusy || files.Count == 0 ? Task.CompletedTask : RunScanAsync(files, CancellationToken.None);
+
+    [RelayCommand(CanExecute = nameof(CanScan))]
+    private async Task OpenFilesFromDialogAsync()
+    {
+        var files = _ui.PickOpenFiles("Open saved event logs", "Event log files (*.evtx)|*.evtx|All files (*.*)|*.*");
+        if (files is { Count: > 0 }) await OpenFilesAsync(files);
+    }
+
+    public IAsyncRelayCommand OpenFilesCommand => OpenFilesFromDialogCommand;
+
+    private async Task RunScanAsync(IReadOnlyList<string> files, CancellationToken ct)
     {
         IsBusy = true;
         ErrorMessage = null;
         LogWarning = null;
         ProgressPercent = 0;
-        ProgressText = "Starting scan...";
+        ScanSteps.Clear();
+        SelectedTab = SelectedTab == EventsTab ? EventsTab : OverviewTab;
+        ProgressText = files.Count > 0 ? "Reading saved log..." : "Starting scan...";
 
         var computer = string.IsNullOrWhiteSpace(ComputerName) ? null : ComputerName.Trim();
         var window = SelectedWindow;
-        var request = new CollectionRequest
-        {
-            Window = window,
-            Engine = _analyzer.Engine,
-            ComputerName = computer,
-        };
-        request = request with
-        {
-            IncludeSecurity = request.IsRemote || IsElevated,
-            SecuritySkipReason = "not running as administrator",
-        };
+        if (window.IsCustom)
+            window = TimeWindow.Between(CustomFrom ?? DateTime.Today, CustomTo ?? DateTime.Today, DateTime.Now);
 
         var progress = new Progress<CollectionProgress>(p =>
         {
             ProgressText = p.Message;
             ProgressPercent = p.Percent;
         });
+        IProgress<string> steps = new Progress<string>(s => ScanSteps.Add(s));
 
         try
         {
-            var machineTask = Task.Run(() => request.IsRemote
-                ? MachineInfoProvider.GetRemote(computer!)
-                : MachineInfoProvider.GetLocal(), ct);
-
-            // Health checks (WMI/registry) run alongside event collection.
-            var healthTask = Task.Run(async () =>
+            var scan = new ScanRequest
             {
-                var m = await machineTask;
-                return HealthCollector.Collect(computer, m.Uptime, ct);
-            }, ct);
-
-            var crashTask = Task.Run(() => CrashCollector.Collect(computer, window, DateTime.Now, ct), ct);
-            var gpuTask = Task.Run(() => GpuCollector.Collect(computer, window, DateTime.Now, ct), ct);
-
-            var collected = await _collector.CollectAsync(request, progress, ct);
-            var machine = await machineTask;
-            ProgressText = "Checking disk, update and antivirus health...";
-            var health = await healthTask;
-            ProgressText = "Reading crash dumps and Reliability Monitor...";
-            var crashes = await crashTask;
-            ProgressText = "Checking graphics driver, live dumps and AMD/NVIDIA logs...";
-            var gpu = await gpuTask;
-            ProgressText = "Analysing...";
-            var analyzer = _analyzer;
-            var result = await Task.Run(() => analyzer.Analyze(collected.Events, machine, window, DateTime.Now, IsElevated, collected.LogStatuses, health, crashes, gpu), ct);
+                ComputerName = computer,
+                Window = window,
+                Files = files,
+                IsElevated = IsElevated,
+            };
+            var result = await Scanner.ScanAsync(_analyzer.Engine, scan, progress, ct, steps.Report, _collector);
+            LoadedFiles = files;
             ApplyResult(result);
+            if (files.Count == 0 && CollectionRequest.IsRemoteName(computer)) RememberComputer(computer!);
             ProgressText = $"Scan finished at {DateTime.Now:HH:mm:ss}.";
         }
         catch (OperationCanceledException)
@@ -301,7 +357,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Scan failed: {ex.Message}";
+            ErrorMessage = (files.Count > 0 ? "Couldn't read the saved log: " : "Scan failed: ") + ex.Message;
             ProgressText = "Scan failed.";
         }
         finally
@@ -311,20 +367,62 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Keeps the last 10 remote computers, newest first, in settings.json.</summary>
+    private void RememberComputer(string name)
+    {
+        var existing = RecentComputers.FirstOrDefault(c => c.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null) RecentComputers.Remove(existing);
+        RecentComputers.Insert(0, name);
+        while (RecentComputers.Count > 10) RecentComputers.RemoveAt(RecentComputers.Count - 1);
+        _settings.RecentComputers = [.. RecentComputers];
+        _settings.Save();
+    }
+
+    [RelayCommand]
+    private void PickRecent(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || IsBusy) return;
+        ComputerName = name;
+        ScanCommand.Execute(null);
+    }
+
+    [RelayCommand]
+    private void ScanThisComputer()
+    {
+        if (IsBusy) return;
+        ComputerName = "";
+        ScanCommand.Execute(null);
+    }
+
+    [RelayCommand]
+    private void ClearRecent()
+    {
+        RecentComputers.Clear();
+        _settings.RecentComputers = [];
+        _settings.Save();
+    }
+
     private void ApplyResult(TriageResult result)
     {
         Result = result;
         _eventVms = result.Events.Concat(result.IgnoredEvents)
             .ToDictionary(e => e, e => new EventViewModel(e)); // TriageEvent uses reference equality
         ShowHarmlessText = $"Show harmless ({result.IgnoredEvents.Count})";
-        Tiles = new ObservableCollection<CategoryTileViewModel>(result.Categories.Select(c => new CategoryTileViewModel(c)));
+        // Worst first, so the red chips lead.
+        Tiles = new ObservableCollection<CategoryTileViewModel>(result.Categories
+            .OrderByDescending(c => c.Status).ThenByDescending(c => c.Count)
+            .Select(c => new CategoryTileViewModel(c)));
         TopIssuesLine = result.TopIssuesLine;
         Headline = PlainSummary.Headline(result);
         VerdictSentence = PlainSummary.Sentence(result);
-        ProblemCards = [
+        List<ProblemCardViewModel> cards = [
             .. result.Findings.Select(f => new ProblemCardViewModel(f)),
             .. result.Health.Where(h => h.Status is StatusColor.Red or StatusColor.Amber).OrderByDescending(h => h.Status).Select(h => new ProblemCardViewModel(h)),
         ];
+        var remote = result.Machine.IsRemote && !result.Machine.IsFromFile ? result.Machine.ComputerName : null;
+        foreach (var card in cards) card.Actions = FixAction.For(card, remote, result.Machine.IsFromFile);
+        ProblemCards = cards;
+        BuildActivity(result);
         var okChecks = result.Health.Count(h => h.Status == StatusColor.Green);
         var parts = new List<string>
         {
@@ -333,7 +431,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (okChecks > 0) parts.Add($"{okChecks} health checks OK");
         parts.Add($"{result.Events.Count} events, {result.Window.Label.ToLowerInvariant()}");
         ShortSummary = string.Join("  \u00b7  ", parts);
-        Health = result.Health.Select(h => new HealthItemViewModel(h)).ToList();
+        Health = result.Health.Select(h => new HealthItemViewModel(h)).OrderByDescending(h => h.IsUnknown ? -1 : (int)h.Status).ToList();
         CrashLines = BuildCrashLines(result);
         CrashHeader = result.Crashes is { } cr
             ? $"Crash dumps ({cr.Dumps.Count}) and software changes ({cr.NotableChanges.Count}) in this window"
@@ -516,6 +614,11 @@ public sealed partial class MainViewModel : ObservableObject
         var categories = Tiles.Where(t => t.IsSelected).Select(t => t.Category).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var predicate = BuildPredicate(categories);
         IsFiltered = predicate is not null;
+        var filterParts = new List<string>(categories);
+        if (!string.IsNullOrWhiteSpace(SearchText)) filterParts.Add($"\"{SearchText.Trim()}\"");
+        if (FlaggedOnly) filterParts.Add("flagged only");
+        if (SinceBaselineOnly && Comparison is not null) filterParts.Add("since baseline");
+        ActiveFilterText = filterParts.Count == 0 ? null : "Showing: " + string.Join(" + ", filterParts);
 
         var list = new List<GroupViewModel>();
         var source = ShowHarmless ? Result.GroupsIncludingIgnored ?? Result.Groups : Result.Groups;
@@ -564,6 +667,8 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var g in Groups)
             if (g.SelectedEvent is not null && g.SelectedEvent != e) g.SelectedEvent = null;
     }
+
+    public void ShowEventsTab() => SelectedTab = EventsTab;
 
     [RelayCommand]
     private void ToggleCategory(CategoryTileViewModel? tile)
@@ -670,12 +775,63 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Opens the multi-PC window. Double-clicking a computer there scans it here.</summary>
     [RelayCommand]
     private void OpenFleet() =>
-        _ui.ShowFleet(new FleetViewModel(() => _analyzer.Engine, _ui, SelectedWindow, computer =>
+        _ui.ShowFleet(new FleetViewModel(() => _analyzer.Engine, _ui, SelectedWindow.IsCustom ? TimeWindow.OneDay : SelectedWindow, computer =>
         {
             if (IsBusy) return;
             ComputerName = computer;
             ScanCommand.Execute(null);
         }));
+
+    /// <summary>Opens a Windows tool or runs a safe fix from a problem card.</summary>
+    [RelayCommand]
+    private void RunFix(FixAction? action)
+    {
+        if (action is null) return;
+        if (action.Confirm is { } question && !_ui.Confirm(action.Label, question)) return;
+        var error = _ui.Launch(action.File, action.Arguments, action.Elevate);
+        ProgressText = error is null
+            ? action.Confirm is null ? $"Opened {action.Label}." : $"{action.Label}: done. Press Scan to check again."
+            : $"{action.Label}: {error}";
+    }
+
+    private bool CanCompare() => Result is not null && !IsBusy;
+
+    /// <summary>Side-by-side with another PC, scanned over the same window.</summary>
+    [RelayCommand(CanExecute = nameof(CanCompare))]
+    private void OpenCompare()
+    {
+        if (Result is null) return;
+        _ui.ShowCompare(new CompareViewModel(Result, () => _analyzer.Engine, _ui, RecentComputers));
+    }
+
+    [RelayCommand]
+    private async Task CheckForUpdatesAsync()
+    {
+        UpdateText = "Checking GitHub for a newer version...";
+        UpdateUrl = null;
+        var latest = await _updates.GetLatestAsync(CancellationToken.None);
+        UpdateText = EventTriage.Core.Updates.UpdateCheck.Describe(latest, _updates.CurrentVersion);
+        UpdateUrl = latest is not null && EventTriage.Core.Updates.UpdateCheck.IsNewer(latest.Version, _updates.CurrentVersion) ? latest.Url : null;
+    }
+
+    [RelayCommand]
+    private void OpenUpdate()
+    {
+        if (UpdateUrl is { } url) _ui.OpenWithShell(url);
+    }
+
+    public string VersionText => "v" + _updates.CurrentVersion.ToString(3);
+
+    private void BuildActivity(TriageResult result)
+    {
+        var buckets = ActivityStrip.Build(result);
+        var max = Math.Max(1, buckets.Max(b => b.Events));
+        var hourly = buckets.Count > 1 && (buckets[1].Start - buckets[0].Start) < TimeSpan.FromHours(20);
+        string Fmt(DateTime t) => hourly ? t.ToString("ddd HH:mm") : t.ToString("d MMM");
+        ActivityBars = buckets.Select(b => new ActivityBarViewModel(b, (double)b.Events / max, Fmt(b.Start), Fmt(b.End))).ToList();
+        ActivityStartText = buckets.Count > 0 ? Fmt(buckets[0].Start) : "";
+        ActivityEndText = buckets.Count > 0 ? (result.Window.EndOffset == TimeSpan.Zero ? "Now" : Fmt(buckets[^1].End)) : "";
+    }
 
     [RelayCommand]
     private void OpenRulesFile() => _ui.OpenWithShell(_rulesPath);

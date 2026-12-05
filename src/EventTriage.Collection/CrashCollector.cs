@@ -16,7 +16,8 @@ public static class CrashCollector
     public static CrashInsight Collect(string? computerName, TimeWindow window, DateTime now, CancellationToken ct = default)
     {
         var remote = CollectionRequest.IsRemoteName(computerName) ? computerName!.Trim() : null;
-        var since = now - window.Duration;
+        var since = window.StartAt(now);
+        var until = window.EndAt(now);
         var notes = new List<string>();
 
         var dumpsTask = Task.Run(() => Dumps(remote, notes), ct);
@@ -29,12 +30,12 @@ public static class CrashCollector
         {
             return new CrashInsight
             {
-                Dumps = dumps.Where(d => d.Time >= since).ToList(),
+                Dumps = dumps.Where(d => d.Time >= since && d.Time <= until).ToList(),
                 OlderDumpCount = dumps.Count(d => d.Time < since),
                 DumpsChecked = dumpsChecked,
                 StabilityIndex = index,
                 StabilityChecked = stabilityChecked,
-                Changes = changes,
+                Changes = changes.Where(c => c.Time <= until).ToList(),
                 Notes = notes.ToList(),
             };
         }

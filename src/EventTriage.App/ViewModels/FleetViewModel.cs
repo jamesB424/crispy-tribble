@@ -40,7 +40,7 @@ public sealed partial class FleetViewModel : ObservableObject
         SelectedWindow = window;
     }
 
-    public IReadOnlyList<TimeWindow> TimeWindows => TimeWindow.All;
+    public IReadOnlyList<TimeWindow> TimeWindows => TimeWindow.FleetChoices;
 
     [ObservableProperty]
     private TimeWindow _selectedWindow;

@@ -16,11 +16,21 @@ public static class EventQueryBuilder
     public const int MaxIdsPerSelect = 15;
 
     /// <summary>XPath for one time-bounded condition, e.g. *[System[(Level=1 or Level=2) and TimeCreated[...]]].</summary>
-    public static string BuildXPath(string condition, TimeSpan window)
+    public static string BuildXPath(string condition, TimeSpan window) => BuildXPath(condition, window, TimeSpan.Zero);
+
+    /// <summary>
+    /// As above, for a window that ends <paramref name="endOffset"/> before now (a custom date range).
+    /// A null <paramref name="window"/> means no time limit (used for saved .evtx files).
+    /// </summary>
+    public static string BuildXPath(string condition, TimeSpan? window, TimeSpan endOffset)
     {
+        if (window is null) return $"*[System[({condition})]]";
         if (window <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(window), "Window must be positive.");
-        var ms = ((long)window.TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
-        return $"*[System[({condition}) and TimeCreated[timediff(@SystemTime) <= {ms}]]]";
+        var ms = ((long)window.Value.TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
+        if (endOffset <= TimeSpan.Zero)
+            return $"*[System[({condition}) and TimeCreated[timediff(@SystemTime) <= {ms}]]]";
+        var endMs = ((long)endOffset.TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
+        return $"*[System[({condition}) and TimeCreated[timediff(@SystemTime) <= {ms} and timediff(@SystemTime) >= {endMs}]]]";
     }
 
     public static string LevelCondition(IEnumerable<int> levels) =>
@@ -36,20 +46,28 @@ public static class EventQueryBuilder
     /// </summary>
     /// <param name="extraConditions">More System[] conditions, each its own select, e.g. "Provider[@Name='User32'] and (EventID=1074)".</param>
     public static string BuildStructuredQuery(string logName, TimeSpan window, IEnumerable<int>? levels, IEnumerable<int>? eventIds,
+        IEnumerable<string>? extraConditions = null) =>
+        BuildStructuredQuery(logName, window, TimeSpan.Zero, levels, eventIds, extraConditions);
+
+    /// <summary>
+    /// The general form. <paramref name="logName"/> may be a saved log file as "file://C:\path\System.evtx";
+    /// <paramref name="window"/> null means no time limit.
+    /// </summary>
+    public static string BuildStructuredQuery(string logName, TimeSpan? window, TimeSpan endOffset, IEnumerable<int>? levels, IEnumerable<int>? eventIds,
         IEnumerable<string>? extraConditions = null)
     {
         if (string.IsNullOrWhiteSpace(logName)) throw new ArgumentException("Log name is required.", nameof(logName));
 
         var selects = new List<string>();
         var levelList = levels?.ToList() ?? [];
-        if (levelList.Count > 0) selects.Add(BuildXPath(LevelCondition(levelList), window));
+        if (levelList.Count > 0) selects.Add(BuildXPath(LevelCondition(levelList), window, endOffset));
 
         var idList = eventIds?.Distinct().Order().ToList() ?? [];
         foreach (var chunk in idList.Chunk(MaxIdsPerSelect))
-            selects.Add(BuildXPath(EventIdCondition(chunk), window));
+            selects.Add(BuildXPath(EventIdCondition(chunk), window, endOffset));
 
         foreach (var condition in extraConditions ?? [])
-            selects.Add(BuildXPath(condition, window));
+            selects.Add(BuildXPath(condition, window, endOffset));
 
         if (selects.Count == 0)
             throw new ArgumentException("A query needs at least one level or event ID.");
@@ -63,3 +81,4 @@ public static class EventQueryBuilder
         return sb.ToString();
     }
 }
+

@@ -20,6 +20,17 @@ public sealed record CliOptions
     public string? BaselinePath { get; init; }
     public string? SaveBaselinePath { get; init; }
 
+    /// <summary>--from/--to: a custom date range (whole days). Turned into <see cref="Window"/> by <see cref="ResolveWindow"/>.</summary>
+    public DateTime? From { get; init; }
+    public DateTime? To { get; init; }
+
+    /// <summary>--file: saved .evtx files to read instead of a live computer.</summary>
+    public IReadOnlyList<string> Files { get; init; } = [];
+
+    /// <summary>The window to scan, with --from/--to applied.</summary>
+    public TimeWindow ResolveWindow(DateTime now) =>
+        From is null && To is null ? Window : TimeWindow.Between(From ?? To!.Value, To ?? now, now);
+
     /// <summary>Multi-PC scan: names from --computers and --computers-file (the file is read by the CLI).</summary>
     public IReadOnlyList<string> Computers { get; init; } = [];
     public string? ComputersFile { get; init; }
@@ -37,7 +48,10 @@ public sealed record CliOptions
         Usage: EventTriageCli.exe [options]
 
           -c, --computer NAME     Scan a remote computer (default: this computer)
-          -w, --window WINDOW     1h, 24h (default), 7d or 30d
+          -w, --window WINDOW     1h, 24h (default), boot (since last boot), 7d or 30d
+              --from DATE         Start of a custom date range, e.g. 2026-11-28
+              --to DATE           End of a custom date range (default: today)
+              --file PATH         Read a saved .evtx file instead of a live computer (repeat for more files)
           -f, --format FORMAT     text (ticket summary, default), json, csv or html
           -o, --output PATH       Write to a file instead of standard output
           -r, --rules PATH        rules.json to use (default: next to the exe, else built-in rules)
@@ -87,8 +101,18 @@ public sealed record CliOptions
                     break;
                 case "-w" or "--window":
                     var w = WindowFromCode(Value());
-                    if (w is null) { error = $"{arg} must be 1h, 24h, 7d or 30d."; return null; }
+                    if (w is null) { error = $"{arg} must be 1h, 24h, boot, 7d or 30d."; return null; }
                     o = o with { Window = w };
+                    break;
+                case "--from" or "--to":
+                    var raw = Value();
+                    if (!TryParseDate(raw, out var date)) { error = $"{arg} needs a date like 2026-11-28."; return null; }
+                    o = arg.Equals("--from", StringComparison.OrdinalIgnoreCase) ? o with { From = date } : o with { To = date };
+                    break;
+                case "--file":
+                    var evtx = Value();
+                    if (evtx is null) { error = $"{arg} needs the path of a saved .evtx file."; return null; }
+                    o = o with { Files = [.. o.Files, evtx] };
                     break;
                 case "-f" or "--format":
                     var f = Value()?.ToLowerInvariant();
@@ -164,6 +188,7 @@ public sealed record CliOptions
                     return null;
             }
         }
+        if (o.Files.Count > 0 && (o.IsFleet || o.ComputerName is not null)) { error = "--file reads a saved log; don't combine it with --computer or --computers."; return null; }
         if (o.IsFleet && o.ComputerName is not null) { error = "Use either --computer or --computers/--computers-file/--ad-group, not both."; return null; }
         if (o.IsFleet && (o.BaselinePath is not null || o.SaveBaselinePath is not null)) { error = "Baselines work on one computer at a time."; return null; }
         return o;
@@ -175,8 +200,19 @@ public sealed record CliOptions
         "24h" or "1d" => TimeWindow.OneDay,
         "7d" => TimeWindow.SevenDays,
         "30d" => TimeWindow.ThirtyDays,
+        "boot" => TimeWindow.SinceBoot,
         _ => null,
     };
+
+    /// <summary>yyyy-MM-dd (or anything the current culture reads as a date).</summary>
+    public static bool TryParseDate(string? value, out DateTime date)
+    {
+        date = default;
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        return DateTime.TryParseExact(value.Trim(), ["yyyy-MM-dd", "yyyy-MM-ddTHH:mm"], System.Globalization.CultureInfo.InvariantCulture,
+                   System.Globalization.DateTimeStyles.AssumeLocal, out date) ||
+               DateTime.TryParse(value.Trim(), out date);
+    }
 
     public static class ExitCodes
     {

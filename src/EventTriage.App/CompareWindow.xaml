@@ -1,0 +1,145 @@
+<Window x:Class="EventTriage.App.CompareWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:EventTriage.App.ViewModels"
+        xmlns:conv="clr-namespace:EventTriage.App.Converters"
+        xmlns:models="clr-namespace:EventTriage.Core.Models;assembly=EventTriage.Core"
+        xmlns:analysis="clr-namespace:EventTriage.Core.Analysis;assembly=EventTriage.Core"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:CompareViewModel, IsDesignTimeCreatable=False}"
+        Title="EventTriage - compare two PCs" Width="1000" Height="700" MinWidth="700" MinHeight="420"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Bg.Window}" Foreground="{DynamicResource Fg.Primary}"
+        FontFamily="Segoe UI" FontSize="13">
+
+    <Window.Resources>
+        <conv:NullToVisibilityConverter x:Key="NullToVisibility"/>
+        <!-- A coloured pill for one side's value; grey when there's no colour (e.g. Windows build). -->
+        <Style x:Key="SidePill" TargetType="Border">
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="Background" Value="{DynamicResource Bg.Header}"/>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel Margin="12">
+        <!-- What to compare with -->
+        <Border DockPanel.Dock="Top" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="1"
+                CornerRadius="8" Padding="14,10">
+            <DockPanel LastChildFill="False">
+                <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="15">
+                    <Run Text="{Binding LeftName, Mode=OneWay}" FontWeight="SemiBold"/>
+                    <Run Text="vs" Foreground="{DynamicResource Fg.Muted}"/>
+                </TextBlock>
+                <TextBox x:Name="OtherBox" DockPanel.Dock="Left" Width="180" Margin="10,0,0,0" VerticalAlignment="Center"
+                         Text="{Binding ComputerName, UpdateSourceTrigger=PropertyChanged}"
+                         IsEnabled="{Binding IsBusy, Converter={x:Static conv:InverseBoolConverter.Instance}}"
+                         ToolTip="The other computer's name">
+                    <TextBox.InputBindings>
+                        <KeyBinding Key="Enter" Command="{Binding CompareCommand}"/>
+                    </TextBox.InputBindings>
+                </TextBox>
+                <Button DockPanel.Dock="Left" Style="{StaticResource AccentButton}" Content="_Compare" Margin="8,0,0,0" MinWidth="90"
+                        Command="{Binding CompareCommand}"/>
+                <Button DockPanel.Dock="Left" Content="Cancel" Margin="6,0,0,0" Command="{Binding CompareCancelCommand}"
+                        Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}"/>
+                <Button DockPanel.Dock="Left" Content="Saved log..." Margin="6,0,0,0" Command="{Binding OpenFilesCommand}"
+                        ToolTip="Compare with a saved .evtx file instead"/>
+                <TextBlock DockPanel.Dock="Left" Text="{Binding WindowText}" Foreground="{DynamicResource Fg.Muted}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+
+                <Button DockPanel.Dock="Right" Content="Copy for ticket" Command="{Binding CopyCommand}"/>
+                <CheckBox DockPanel.Dock="Right" Content="Differences only" IsChecked="{Binding DifferencesOnly}" Margin="0,0,12,0"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Recent computers as one-click chips -->
+        <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding RecentComputers}" Margin="0,8,0,0">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Button Style="{StaticResource LinkButton}" Content="{Binding}" Margin="0,0,12,0"
+                            Command="{Binding DataContext.PickCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- Status -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <ProgressBar DockPanel.Dock="Left" Width="120" Height="6" Margin="0,0,10,0" IsIndeterminate="{Binding IsBusy}"
+                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}"/>
+            <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="{DynamicResource Fg.Muted}"/>
+        </DockPanel>
+
+        <!-- Side by side -->
+        <Border Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="1" CornerRadius="8" Margin="0,8,0,0">
+            <Grid>
+                <TextBlock Text="Pick another PC to see what's different. Both are scanned over the same time window."
+                           Foreground="{DynamicResource Fg.Muted}" Margin="16" TextWrapping="Wrap"
+                           Visibility="{Binding HasComparison, Converter={x:Static conv:InverseBoolToVisibilityConverter.Instance}}"/>
+                <DockPanel Visibility="{Binding HasComparison, Converter={StaticResource BoolToVisibility}}">
+                    <Grid DockPanel.Dock="Top" Margin="14,10,14,4" TextElement.Foreground="{DynamicResource Fg.Muted}" TextElement.FontWeight="SemiBold">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*"/>
+                            <ColumnDefinition Width="2*"/>
+                            <ColumnDefinition Width="2*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="1" Text="{Binding LeftName}"/>
+                        <TextBlock Grid.Column="2" Text="{Binding RightName}"/>
+                    </Grid>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding Sections}" Margin="14,0,14,10">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:CompareSection}">
+                                    <StackPanel Margin="0,8,0,0">
+                                        <TextBlock Text="{Binding Name}" Style="{StaticResource SectionLabel}"/>
+                                        <ItemsControl ItemsSource="{Binding Rows}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type analysis:CompareRow}">
+                                                    <Border BorderBrush="{DynamicResource Border.Default}" BorderThickness="0,0,0,1" Padding="0,5">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="2*"/>
+                                                                <ColumnDefinition Width="2*"/>
+                                                                <ColumnDefinition Width="2*"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Grid.Column="0" Text="{Binding Item}" TextWrapping="Wrap" Margin="0,0,10,0">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding Differs}" Value="True">
+                                                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,10,0">
+                                                                <Ellipse Width="10" Height="10" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                                         Fill="{Binding LeftStatus, Converter={x:Static conv:StatusBrushConverter.Instance}}"/>
+                                                                <TextBlock Text="{Binding Left}" TextWrapping="Wrap"/>
+                                                            </StackPanel>
+                                                            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                                                <Ellipse Width="10" Height="10" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                                         Fill="{Binding RightStatus, Converter={x:Static conv:StatusBrushConverter.Instance}}"/>
+                                                                <TextBlock Text="{Binding Right}" TextWrapping="Wrap"/>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Grid>
+        </Border>
+    </DockPanel>
+</Window>

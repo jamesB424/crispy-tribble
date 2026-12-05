@@ -12,7 +12,8 @@
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource Bg.Window}" Foreground="{DynamicResource Fg.Primary}"
         FontFamily="Segoe UI" FontSize="13"
-        TextOptions.TextFormattingMode="Display">
+        TextOptions.TextFormattingMode="Display"
+        AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
 
     <Window.Resources>
         <conv:NullToVisibilityConverter x:Key="NullToVisibility"/>
@@ -147,7 +148,7 @@
 
                 <Grid DockPanel.Dock="Left" Width="170" VerticalAlignment="Center"
                       ToolTip="Leave blank for this computer, or enter a domain computer name to query it remotely (needs admin rights there and the Remote Event Log Management firewall rules).">
-                    <TextBox x:Name="ComputerBox" Text="{Binding ComputerName, UpdateSourceTrigger=PropertyChanged}"
+                    <TextBox x:Name="ComputerBox" Text="{Binding ComputerName, UpdateSourceTrigger=PropertyChanged}" Padding="4,3,26,3"
                              IsEnabled="{Binding IsBusy, Converter={x:Static conv:InverseBoolConverter.Instance}}">
                         <TextBox.InputBindings>
                             <KeyBinding Key="Enter" Command="{Binding ScanCommand}"/>
@@ -156,27 +157,58 @@
                     <TextBlock Text="This computer" Margin="8,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                Foreground="{DynamicResource Fg.Muted}" FontStyle="Italic"
                                Visibility="{Binding ComputerName, Converter={StaticResource NullToVisibility}, ConverterParameter=Invert}"/>
+                    <!-- Recent computers -->
+                    <Button x:Name="RecentButton" HorizontalAlignment="Right" Width="24" Padding="0" Margin="0,1,1,1" BorderThickness="0"
+                            Background="Transparent" Click="OnRecentClick" ToolTip="Recent computers (Alt+Down)"
+                            IsEnabled="{Binding IsBusy, Converter={x:Static conv:InverseBoolConverter.Instance}}">
+                        <Path Data="M 0 0 L 4 4 L 8 0 Z" Fill="{DynamicResource Fg.Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Button.ContextMenu>
+                            <ContextMenu/>
+                        </Button.ContextMenu>
+                    </Button>
                 </Grid>
 
-                <ComboBox x:Name="WindowBox" DockPanel.Dock="Left" Width="130" VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="How far back to look"
+                <ComboBox x:Name="WindowBox" DockPanel.Dock="Left" Width="150" VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="How far back to look"
                           ItemsSource="{Binding TimeWindows}" SelectedItem="{Binding SelectedWindow}" DisplayMemberPath="Label"
                           IsEnabled="{Binding IsBusy, Converter={x:Static conv:InverseBoolConverter.Instance}}"/>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0"
+                            Visibility="{Binding IsCustomWindow, Converter={StaticResource BoolToVisibility}}">
+                    <DatePicker Width="120" SelectedDate="{Binding CustomFrom}" ToolTip="From (start of this day)"/>
+                    <TextBlock Text="to" Margin="6,0" VerticalAlignment="Center" Foreground="{DynamicResource Fg.Muted}"/>
+                    <DatePicker Width="120" SelectedDate="{Binding CustomTo}" ToolTip="To (end of this day)"/>
+                </StackPanel>
 
                 <Button DockPanel.Dock="Left" Style="{StaticResource AccentButton}" Content="_Scan" Margin="12,0,0,0" MinWidth="80"
-                        Command="{Binding ScanCommand}" ToolTip="Collect events now (F5)"/>
-                <Button DockPanel.Dock="Left" Content="Cancel" Margin="6,0,0,0"
-                        Command="{Binding ScanCancelCommand}"
+                        Command="{Binding ScanCommand}" ToolTip="Collect events now (F5)"
+                        Visibility="{Binding IsBusy, Converter={x:Static conv:InverseBoolToVisibilityConverter.Instance}}"/>
+                <Button DockPanel.Dock="Left" Content="Cancel" Margin="12,0,0,0" MinWidth="80"
+                        Command="{Binding ScanCancelCommand}" ToolTip="Stop the scan (Esc)"
                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}"/>
                 <Button DockPanel.Dock="Left" Content="Several PCs..." Margin="6,0,0,0"
                         Command="{Binding OpenFleetCommand}"
                         ToolTip="Scan a list of computers or an AD group and see them in one red/amber/green table"/>
+                <Button DockPanel.Dock="Left" Content="Open log file..." Margin="6,0,0,0"
+                        Command="{Binding OpenFilesCommand}"
+                        ToolTip="Read a saved .evtx file someone sent you (or drag it onto this window)"/>
 
-                <Button DockPanel.Dock="Right" Content="Save baseline" Margin="6,0,0,0" Command="{Binding SaveBaselineCommand}"
-                        ToolTip="Remember this scan for this computer (e.g. right after a fix). Later scans show what happened since."/>
-                <Button DockPanel.Dock="Right" Content="Export HTML" Margin="6,0,0,0" Command="{Binding ExportHtmlCommand}"
-                        ToolTip="Save a standalone HTML report"/>
-                <Button DockPanel.Dock="Right" Content="Export CSV" Margin="6,0,0,0" Command="{Binding ExportCsvCommand}"
-                        ToolTip="Save every event to a CSV file"/>
+                <Button x:Name="ExportButton" DockPanel.Dock="Right" Margin="6,0,0,0" Click="OnDropDownClick" ToolTip="Copy for a ticket, export a report or save a baseline">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Save / Export"/>
+                        <Path Data="M 0 0 L 4 4 L 8 0 Z" Fill="{DynamicResource Fg.Muted}" VerticalAlignment="Center" Margin="8,1,0,0"/>
+                    </StackPanel>
+                    <Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Copy for ticket" Command="{Binding CopySummaryCommand}" InputGestureText="Ctrl+Shift+C"/>
+                            <MenuItem Header="HTML report..." Command="{Binding ExportHtmlCommand}"/>
+                            <MenuItem Header="CSV of every event..." Command="{Binding ExportCsvCommand}"/>
+                            <Separator/>
+                            <MenuItem Header="Save baseline" Command="{Binding SaveBaselineCommand}"
+                                      ToolTip="Remember this scan for this computer (e.g. right after a fix). Later scans show what happened since."/>
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+                <Button DockPanel.Dock="Right" Content="Compare..." Margin="6,0,0,0" Command="{Binding OpenCompareCommand}"
+                        ToolTip="Scan another PC over the same time window and see the differences side by side"/>
             </DockPanel>
         </Border>
 
@@ -189,6 +221,14 @@
             <Border Style="{StaticResource Banner}" Background="{DynamicResource Status.RedSoft}" BorderBrush="{DynamicResource Status.Red}"
                     Visibility="{Binding ErrorMessage, Converter={StaticResource NullToVisibility}}">
                 <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap"/>
+            </Border>
+
+            <Border Style="{StaticResource Banner}" Background="{DynamicResource Status.InfoSoft}" BorderBrush="{DynamicResource Accent}"
+                    Visibility="{Binding FileBannerText, Converter={StaticResource NullToVisibility}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Scan this computer instead" Command="{Binding ScanThisComputerCommand}" Margin="12,0,0,0"/>
+                    <TextBlock Text="{Binding FileBannerText}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </DockPanel>
             </Border>
 
             <Border Style="{StaticResource Banner}" Background="{DynamicResource Status.AmberSoft}" BorderBrush="{DynamicResource Status.Amber}"
@@ -243,6 +283,48 @@
         <ScrollViewer Grid.Row="4" Margin="12,8,12,8" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Visibility="{Binding SelectedTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=0}">
             <StackPanel>
+                <!-- While scanning: what's happening, step by step -->
+                <Border x:Name="ScanningPanel" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="1" CornerRadius="8" Padding="18,14"
+                        Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}">
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Left" Width="64" Height="64" Margin="0,0,18,0" VerticalAlignment="Top">
+                            <Ellipse Fill="{DynamicResource Accent}"/>
+                            <TextBlock Text="{x:Static vm:Glyphs.Update}" FontFamily="{StaticResource IconFont}" FontSize="28" Foreground="White"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                <TextBlock.RenderTransform>
+                                    <RotateTransform x:Name="SpinTransform"/>
+                                </TextBlock.RenderTransform>
+                                <TextBlock.Triggers>
+                                    <EventTrigger RoutedEvent="Loaded">
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="SpinTransform" Storyboard.TargetProperty="Angle"
+                                                                 From="0" To="360" Duration="0:0:1.6" RepeatBehavior="Forever"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </EventTrigger>
+                                </TextBlock.Triggers>
+                            </TextBlock>
+                        </Grid>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Scanning..." FontSize="28" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding ProgressText}" FontSize="14" Foreground="{DynamicResource Fg.Muted}" Margin="0,2,0,6" TextWrapping="Wrap"/>
+                            <ItemsControl ItemsSource="{Binding ScanSteps}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" Margin="0,2">
+                                            <TextBlock Text="{x:Static vm:Glyphs.Ok}" FontFamily="{StaticResource IconFont}" Foreground="{DynamicResource Status.Green}"
+                                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <TextBlock Text="{Binding}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <StackPanel Visibility="{Binding IsBusy, Converter={x:Static conv:InverseBoolToVisibilityConverter.Instance}}">
                 <!-- Big status -->
                 <Border Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="1" CornerRadius="8" Padding="18,14">
                     <DockPanel>
@@ -270,6 +352,20 @@
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="{Binding Headline}" FontSize="28" FontWeight="SemiBold"/>
                             <TextBlock Text="{Binding ShortSummary}" FontSize="14" Foreground="{DynamicResource Fg.Muted}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- Nothing to fix: say so plainly instead of leaving the space empty -->
+                <Border Margin="0,12,0,0" Background="{DynamicResource Status.GreenSoft}" BorderBrush="{DynamicResource Status.Green}" BorderThickness="1"
+                        CornerRadius="8" Padding="18,14" Visibility="{Binding IsAllClear, Converter={StaticResource BoolToVisibility}}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="{x:Static vm:Glyphs.Ok}" FontFamily="{StaticResource IconFont}" FontSize="28"
+                                   Foreground="{DynamicResource Status.Green}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Nothing needs fixing" FontSize="16" FontWeight="SemiBold"/>
+                            <TextBlock Text="No problems in the event logs or the health checks. Copy for ticket to record a clean bill of health."
+                                       Foreground="{DynamicResource Fg.Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                         </StackPanel>
                     </DockPanel>
                 </Border>
@@ -332,6 +428,20 @@
                                                 <Run Text="What to do:" FontWeight="SemiBold"/> <Run Text="{Binding Fix, Mode=OneWay}"/>
                                             </TextBlock>
                                         </StackPanel>
+                                        <!-- One-click: open the right Windows tool -->
+                                        <ItemsControl ItemsSource="{Binding Actions}" Margin="0,8,0,0" Focusable="False"
+                                                      Visibility="{Binding HasActions, Converter={StaticResource BoolToVisibility}}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type vm:FixAction}">
+                                                    <Button Content="{Binding Label}" Padding="10,3" Margin="0,0,6,0" FontSize="12"
+                                                            Command="{Binding DataContext.RunFixCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                     </StackPanel>
                                 </DockPanel>
                             </Button>
@@ -339,8 +449,76 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
+                <!-- Activity strip: when things happened across the window -->
+                <Border Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="1" CornerRadius="8"
+                        Padding="14,10" Margin="0,4,0,12" Visibility="{Binding HasActivity, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,4">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" TextElement.Foreground="{DynamicResource Fg.Muted}" TextElement.FontSize="11">
+                                <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Fill="{DynamicResource Status.Red}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBlock Text="Serious" Margin="0,0,10,0"/>
+                                <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Fill="{DynamicResource Status.Amber}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBlock Text="Warning" Margin="0,0,10,0"/>
+                                <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Fill="{DynamicResource Fg.Muted}" Opacity="0.45" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBlock Text="Other errors" Margin="0,0,14,0"/>
+                                <Ellipse Width="7" Height="7" Fill="{DynamicResource Status.Red}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBlock Text="Crash" Margin="0,0,10,0"/>
+                                <Ellipse Width="7" Height="7" Fill="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBlock Text="Boot" Margin="0,0,10,0"/>
+                                <Ellipse Width="7" Height="7" Fill="{DynamicResource Status.Green}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBlock Text="Update"/>
+                            </StackPanel>
+                            <TextBlock Text="Activity" Style="{StaticResource SectionLabel}" Margin="0"/>
+                        </DockPanel>
+                        <ItemsControl ItemsSource="{Binding ActivityBars}" Height="64">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:ActivityBarViewModel}">
+                                    <Grid Background="Transparent" ToolTip="{Binding ToolTipText}" Margin="1,0">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="14"/>
+                                            <RowDefinition Height="*"/>
+                                            <RowDefinition Height="1"/>
+                                        </Grid.RowDefinitions>
+                                        <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Ellipse Width="7" Height="7" Margin="1,0" Fill="{DynamicResource Status.Red}" Visibility="{Binding HasCrash, Converter={StaticResource BoolToVisibility}}"/>
+                                            <Ellipse Width="7" Height="7" Margin="1,0" Fill="{DynamicResource Accent}" Visibility="{Binding HasBoot, Converter={StaticResource BoolToVisibility}}"/>
+                                            <Ellipse Width="7" Height="7" Margin="1,0" Fill="{DynamicResource Status.Green}" Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVisibility}}"/>
+                                        </StackPanel>
+                                        <Border Grid.Row="1" VerticalAlignment="Bottom" Height="{Binding BarHeight}" CornerRadius="2,2,0,0" MaxWidth="28">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="{DynamicResource Fg.Muted}"/>
+                                                    <Setter Property="Opacity" Value="0.45"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Status}" Value="{x:Static models:StatusColor.Amber}">
+                                                            <Setter Property="Background" Value="{DynamicResource Status.Amber}"/>
+                                                            <Setter Property="Opacity" Value="1"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Status}" Value="{x:Static models:StatusColor.Red}">
+                                                            <Setter Property="Background" Value="{DynamicResource Status.Red}"/>
+                                                            <Setter Property="Opacity" Value="1"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                        </Border>
+                                        <Border Grid.Row="2" Background="{DynamicResource Border.Default}" Margin="-1,0"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <DockPanel Margin="0,3,0,0" TextElement.Foreground="{DynamicResource Fg.Muted}" TextElement.FontSize="11">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding ActivityEndText}"/>
+                            <TextBlock Text="{Binding ActivityStartText}"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- Areas: categories with events, click to see them -->
-                <TextBlock Text="In the event logs" Style="{StaticResource SectionLabel}" Margin="0,8,0,6"
+                <TextBlock Text="In the event logs (click one to see its events)" Style="{StaticResource SectionLabel}" Margin="0,0,0,6"
                            Visibility="{Binding HasActiveTiles, Converter={StaticResource BoolToVisibility}}"/>
                 <ItemsControl ItemsSource="{Binding ActiveTiles}">
                     <ItemsControl.ItemsPanel>
@@ -378,6 +556,46 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+
+                <!-- Health checks: every check as a small tile, worst first -->
+                <TextBlock Text="Health checks" Style="{StaticResource SectionLabel}" Margin="0,8,0,6"
+                           Visibility="{Binding HasHealth, Converter={StaticResource BoolToVisibility}}"/>
+                <ItemsControl ItemsSource="{Binding Health}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:HealthItemViewModel}">
+                            <Border Margin="0,0,8,8" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="1"
+                                    CornerRadius="8" Padding="10,6,14,6" Width="230" ToolTip="{Binding ToolTipText}">
+                                <DockPanel>
+                                    <Grid DockPanel.Dock="Left" Width="24" Height="24" Margin="0,0,10,0" VerticalAlignment="Center">
+                                        <Ellipse>
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsUnknown}" Value="True">
+                                                            <Setter Property="Fill" Value="{DynamicResource Fg.Muted}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+                                        <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="White"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Grid>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Value}" Foreground="{DynamicResource Fg.Muted}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                </StackPanel>
             </StackPanel>
         </ScrollViewer>
 
@@ -471,6 +689,13 @@
                                   ToolTip="Include events on the known-harmless list in rules.json (DCOM 10016 and similar)"/>
                         <CheckBox DockPanel.Dock="Right" Content="Flagged only" IsChecked="{Binding FlaggedOnly}" Margin="12,0,14,0"/>
                     </DockPanel>
+                    <Border DockPanel.Dock="Top" Margin="10,0,10,8" Padding="10,5" CornerRadius="6" Background="{DynamicResource Status.InfoSoft}"
+                            Visibility="{Binding ActiveFilterText, Converter={StaticResource NullToVisibility}}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Show all" Command="{Binding ClearFiltersCommand}" Margin="12,0,0,0"/>
+                            <TextBlock Text="{Binding ActiveFilterText}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                        </DockPanel>
+                    </Border>
                     <Grid DockPanel.Dock="Top" Margin="10,0,10,8">
                             <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Stretch">
                                 <TextBox.InputBindings>
@@ -691,6 +916,13 @@
                             ToolTip="{Binding RulesPath}"/>
                     <Button Style="{StaticResource LinkButton}" Content="Reload rules" Command="{Binding ReloadRulesCommand}" Margin="0,0,12,0"
                             ToolTip="Re-read rules.json and scan again"/>
+                    <Button Style="{StaticResource LinkButton}" Content="Check for updates" Command="{Binding CheckForUpdatesCommand}" Margin="0,0,12,0"
+                            ToolTip="{Binding VersionText}"
+                            Visibility="{Binding UpdateText, Converter={StaticResource NullToVisibility}, ConverterParameter=Invert}"/>
+                    <TextBlock Text="{Binding UpdateText}" Foreground="{DynamicResource Fg.Muted}" Margin="0,0,6,0"
+                               Visibility="{Binding UpdateText, Converter={StaticResource NullToVisibility}}"/>
+                    <Button Style="{StaticResource LinkButton}" Content="Download" Command="{Binding OpenUpdateCommand}" Margin="0,0,12,0"
+                            Visibility="{Binding UpdateUrl, Converter={StaticResource NullToVisibility}}"/>
                     <CheckBox Content="Dark mode" IsChecked="{Binding IsDarkMode}"/>
                 </StackPanel>
                 <TextBlock Text="{Binding StatusText}" Foreground="{DynamicResource Fg.Muted}" TextTrimming="CharacterEllipsis"/>
