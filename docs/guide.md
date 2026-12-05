@@ -45,9 +45,13 @@ testing. For the short version, see the [README](../README.md).
   As..."). Every Critical/Error and rule event in the file is read, whatever its age; the window covers the oldest
   to newest event. Health checks, crash dumps and graphics checks are left out, since they'd describe your PC rather
   than theirs. Pick several files at once (System and Application) to read them together.
+
+  ![A saved log open in EventTriage](screenshots/saved-log.png)
 - **Compare two PCs**: click **Compare...**, type another computer's name (or pick a recent one, or a saved log) and
   both are lined up side by side over the same time window: status, Windows build, uptime, each problem, each
   health check and each event area, differences first. **Copy for ticket** copies the differences as text.
+
+  ![Comparing a PC with a saved log](screenshots/compare.png)
 - **Recent computers**: the arrow in the Computer box (or Alt+Down) lists the last 10 remote PCs you scanned, plus
   "This computer". They're kept in `%LOCALAPPDATA%\EventTriage\settings.json`.
 - **Findings**: conclusions drawn across sources, at the top of the dashboard and ticket summary. Each unclean

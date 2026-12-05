@@ -118,16 +118,16 @@
                                                                     </Style>
                                                                 </TextBlock.Style>
                                                             </TextBlock>
-                                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,10,0">
-                                                                <Ellipse Width="10" Height="10" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                            <DockPanel Grid.Column="1" Margin="0,0,10,0">
+                                                                <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Margin="0,4,6,0" VerticalAlignment="Top"
                                                                          Fill="{Binding LeftStatus, Converter={x:Static conv:StatusBrushConverter.Instance}}"/>
                                                                 <TextBlock Text="{Binding Left}" TextWrapping="Wrap"/>
-                                                            </StackPanel>
-                                                            <StackPanel Grid.Column="2" Orientation="Horizontal">
-                                                                <Ellipse Width="10" Height="10" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                            </DockPanel>
+                                                            <DockPanel Grid.Column="2">
+                                                                <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Margin="0,4,6,0" VerticalAlignment="Top"
                                                                          Fill="{Binding RightStatus, Converter={x:Static conv:StatusBrushConverter.Instance}}"/>
                                                                 <TextBlock Text="{Binding Right}" TextWrapping="Wrap"/>
-                                                            </StackPanel>
+                                                            </DockPanel>
                                                         </Grid>
                                                     </Border>
                                                 </DataTemplate>
