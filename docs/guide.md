@@ -48,6 +48,8 @@ testing. For the short version, see the [README](../README.md).
   click **What happened just before this?**, click **Before this** next to a crash or restart on the timeline, or
   **Before this** on any event: the Events tab then shows every event from the 10 minutes before it (and the minute
   after, for events logged as the PC came back up). The filter bar says so, and **Show all** clears it.
+
+  ![The 10 minutes before an app crash](screenshots/before-this.png)
 - **Hide or flag unknown errors from the app**: select an event and click **Hide as harmless** to add its source
   and event ID to the known-harmless list, or **Flag this...** to add a rule (pick the area, how serious, a short
   name and optionally what it means and what to do). EventTriage writes the entry into `rules.json` (keeping your
@@ -71,6 +73,8 @@ testing. For the short version, see the [README](../README.md).
   Settings). **High contrast colours** in Settings uses strong solid colours, and EventTriage switches to them by
   itself when a Windows contrast theme is on, taking that theme's colours. Icon-only buttons, the search box and the
   activity bars have names for screen readers.
+
+  ![Settings](screenshots/settings.png)
 - **Remembers where you left off**: the window opens at the same size and place, on the same tab, with the same time
   window (unless `--window` is given on the command line).
 - **Saved log files**: click **Open log file...**, drag an `.evtx` file onto the window, or open one with
