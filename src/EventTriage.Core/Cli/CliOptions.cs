@@ -2,7 +2,7 @@ using EventTriage.Core.Models;
 
 namespace EventTriage.Core.Cli;
 
-public enum OutputFormat { Text, Json, Csv, Html }
+public enum OutputFormat { Text, Json, Csv, Html, Markdown, Short }
 
 /// <summary>Parsed command line for EventTriageCli.exe. Kept in Core so parsing is unit-tested.</summary>
 public sealed record CliOptions
@@ -19,6 +19,10 @@ public sealed record CliOptions
     public bool SkipHealth { get; init; }
     public string? BaselinePath { get; init; }
     public string? SaveBaselinePath { get; init; }
+
+    /// <summary>--brand-name / --brand-logo: your company name and logo on HTML reports.</summary>
+    public string? BrandName { get; init; }
+    public string? BrandLogo { get; init; }
 
     /// <summary>--from/--to: a custom date range (whole days). Turned into <see cref="Window"/> by <see cref="ResolveWindow"/>.</summary>
     public DateTime? From { get; init; }
@@ -52,12 +56,15 @@ public sealed record CliOptions
               --from DATE         Start of a custom date range, e.g. 2026-11-28
               --to DATE           End of a custom date range (default: today)
               --file PATH         Read a saved .evtx file instead of a live computer (repeat for more files)
-          -f, --format FORMAT     text (ticket summary, default), json, csv or html
+          -f, --format FORMAT     text (ticket summary, default), md (Markdown ticket), short (a few lines),
+                                  json, csv or html
           -o, --output PATH       Write to a file instead of standard output
           -r, --rules PATH        rules.json to use (default: next to the exe, else built-in rules)
               --all-events        JSON: include every event, not just flagged ones
               --baseline PATH     Compare with a saved baseline: what happened since, what's new, what's gone
               --save-baseline PATH  Save this scan as a baseline (e.g. right after a fix)
+              --brand-name NAME   Your company name on HTML reports
+              --brand-logo PATH   Your logo (png, jpg, gif, bmp or svg, up to 1 MB) on HTML reports
               --no-health         Skip the disk/update/antivirus health checks (faster)
               --exit-zero         Always exit 0 when the scan succeeds
 
@@ -122,10 +129,22 @@ public sealed record CliOptions
                         "json" => OutputFormat.Json,
                         "csv" => OutputFormat.Csv,
                         "html" => OutputFormat.Html,
+                        "md" or "markdown" => OutputFormat.Markdown,
+                        "short" => OutputFormat.Short,
                         _ => null,
                     };
-                    if (format is null) { error = $"{arg} must be text, json, csv or html."; return null; }
+                    if (format is null) { error = $"{arg} must be text, md, short, json, csv or html."; return null; }
                     o = o with { Format = format.Value };
+                    break;
+                case "--brand-name":
+                    var brand = Value();
+                    if (string.IsNullOrWhiteSpace(brand)) { error = $"{arg} needs your company name."; return null; }
+                    o = o with { BrandName = brand };
+                    break;
+                case "--brand-logo":
+                    var logo = Value();
+                    if (logo is null) { error = $"{arg} needs the path of an image file."; return null; }
+                    o = o with { BrandLogo = logo };
                     break;
                 case "-o" or "--output":
                     var path = Value();

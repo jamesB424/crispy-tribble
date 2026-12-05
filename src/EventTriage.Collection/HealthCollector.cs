@@ -31,6 +31,12 @@ public static class HealthCollector
             Run(() => [PendingReboot(remote)]),
             Run(() => [LastUpdate(host)]),
             Run(() => [Antivirus(host)]),
+            Run(() => [BitLocker(host)]),
+            Run(() => Battery(host) is { } b ? [b] : []),
+            Run(() => [Activation(host)]),
+            Run(() => [Firewall(host)]),
+            Run(() => [DeviceProblems(host)]),
+            Run(() => [TpmSecureBoot(host, remote)]),
         };
 
         Task.WaitAll([.. tasks], ct);
@@ -187,6 +193,144 @@ public static class HealthCollector
 
         return HealthEvaluator.Antivirus(defender, products);
     }
+
+    private static HealthCheck BitLocker(string host)
+    {
+        try
+        {
+            var volumes = Query(host, @"root\cimv2\Security\MicrosoftVolumeEncryption",
+                    "SELECT DriveLetter, ProtectionStatus, ConversionStatus FROM Win32_EncryptableVolume")
+                .Where(o => o["DriveLetter"] is string { Length: > 0 })
+                .Select(o => new EncryptedVolume((string)o["DriveLetter"], ToInt(o["ProtectionStatus"]), ToInt(o["ConversionStatus"])))
+                .OrderBy(v => v.Drive)
+                .ToList();
+            return MoreHealthChecks.BitLocker(volumes, SystemDrive(host));
+        }
+        catch (Exception ex) when (IsWmiFailure(ex))
+        {
+            return HealthCheck.Unknown("BitLocker", Reason(ex) + (ex is ManagementException { ErrorCode: ManagementStatus.AccessDenied } or UnauthorizedAccessException ? " (needs administrator rights)" : ""));
+        }
+    }
+
+    private static string SystemDrive(string host)
+    {
+        try
+        {
+            var o = Query(host, @"root\cimv2", "SELECT SystemDrive FROM Win32_OperatingSystem").FirstOrDefault();
+            return o?["SystemDrive"] as string ?? "C:";
+        }
+        catch (Exception ex) when (IsWmiFailure(ex))
+        {
+            return "C:";
+        }
+    }
+
+    private static HealthCheck? Battery(string host)
+    {
+        try
+        {
+            if (Query(host, @"root\cimv2", "SELECT Name FROM Win32_Battery").Count == 0) return null;
+            var designed = Query(host, @"root\wmi", "SELECT InstanceName, DesignedCapacity FROM BatteryStaticData")
+                .ToDictionary(o => (string?)o["InstanceName"] ?? "", o => ToUInt(o["DesignedCapacity"]));
+            var full = Query(host, @"root\wmi", "SELECT InstanceName, FullChargedCapacity FROM BatteryFullChargedCapacity")
+                .ToDictionary(o => (string?)o["InstanceName"] ?? "", o => ToUInt(o["FullChargedCapacity"]));
+            var batteries = designed.Select((d, i) => new BatteryInfo(designed.Count > 1 ? $"Battery {i + 1}" : "Battery",
+                d.Value, full.TryGetValue(d.Key, out var f) ? f : 0)).ToList();
+            return MoreHealthChecks.Battery(batteries) ?? HealthCheck.Unknown("Battery health", "Capacity not reported");
+        }
+        catch (Exception ex) when (IsWmiFailure(ex) || ex is ArgumentException)
+        {
+            return HealthCheck.Unknown("Battery health", Reason(ex));
+        }
+    }
+
+    private static HealthCheck Activation(string host)
+    {
+        try
+        {
+            // 55c92734-... is the Windows application ID; only the installed edition has a partial key.
+            var o = Query(host, @"root\cimv2",
+                "SELECT LicenseStatus FROM SoftwareLicensingProduct WHERE ApplicationID = '55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL")
+                .OrderBy(x => ToInt(x["LicenseStatus"]) == 1 ? 0 : 1)
+                .FirstOrDefault();
+            return MoreHealthChecks.Activation(o is null ? null : ToInt(o["LicenseStatus"]));
+        }
+        catch (Exception ex) when (IsWmiFailure(ex))
+        {
+            return HealthCheck.Unknown("Windows activation", Reason(ex));
+        }
+    }
+
+    private static HealthCheck Firewall(string host)
+    {
+        string? other = null;
+        try
+        {
+            foreach (var o in Query(host, @"root\SecurityCenter2", "SELECT displayName, productState FROM FirewallProduct"))
+            {
+                var p = HealthEvaluator.FromSecurityCenter((string?)o["displayName"] ?? "Firewall", Convert.ToUInt32(o["productState"] ?? 0u));
+                if (p.Enabled && !p.Name.Contains("Windows", StringComparison.OrdinalIgnoreCase)) other = p.Name;
+            }
+        }
+        catch (Exception ex) when (IsWmiFailure(ex)) { }
+
+        try
+        {
+            // Enabled is a GpoBoolean: 1 true, 0 false (2 = not configured, which means on by default).
+            var profiles = Query(host, @"root\StandardCimv2", "SELECT Name, Enabled FROM MSFT_NetFirewallProfile")
+                .Select(o => ((string?)o["Name"] ?? "Profile", ToInt(o["Enabled"]) != 0))
+                .ToList();
+            return MoreHealthChecks.Firewall(profiles, other);
+        }
+        catch (Exception ex) when (IsWmiFailure(ex))
+        {
+            return other is null ? HealthCheck.Unknown("Firewall", Reason(ex)) : MoreHealthChecks.Firewall([], other);
+        }
+    }
+
+    private static HealthCheck DeviceProblems(string host)
+    {
+        try
+        {
+            var devices = Query(host, @"root\cimv2", "SELECT Name, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0")
+                .Select(o => new DeviceProblem((string?)o["Name"] ?? "Unknown device", ToInt(o["ConfigManagerErrorCode"]) ?? 0))
+                .ToList();
+            return MoreHealthChecks.DeviceProblems(devices);
+        }
+        catch (Exception ex) when (IsWmiFailure(ex))
+        {
+            return HealthCheck.Unknown("Device drivers", Reason(ex));
+        }
+    }
+
+    private static HealthCheck TpmSecureBoot(string host, string? remote)
+    {
+        bool? present = null, ready = null, secureBoot = null;
+        try
+        {
+            var tpm = Query(host, @"root\cimv2\Security\MicrosoftTpm", "SELECT IsEnabled_InitialValue, IsActivated_InitialValue FROM Win32_Tpm").FirstOrDefault();
+            present = tpm is not null;
+            if (tpm is not null) ready = tpm["IsEnabled_InitialValue"] is true && tpm["IsActivated_InitialValue"] is true;
+        }
+        catch (Exception ex) when (IsWmiFailure(ex)) { }
+
+        try
+        {
+            using var hklm = remote is null
+                ? RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)
+                : RegistryKey.OpenRemoteBaseKey(RegistryHive.LocalMachine, remote, RegistryView.Registry64);
+            using var state = hklm.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\SecureBoot\State");
+            // No key at all means a legacy BIOS boot, so Secure Boot is off.
+            secureBoot = state is null ? false : state.GetValue("UEFISecureBootEnabled") is int v ? v == 1 : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+
+        return MoreHealthChecks.TpmSecureBoot(present, ready, secureBoot);
+    }
+
+    private static int? ToInt(object? value) => value is null ? null : Convert.ToInt32(value);
+
+    private static uint ToUInt(object? value) => value is null ? 0 : Convert.ToUInt32(value);
 
     internal static List<ManagementBaseObject> Query(string host, string ns, string wql)
     {

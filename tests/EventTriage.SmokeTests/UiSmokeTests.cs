@@ -193,6 +193,8 @@ public class UiSmokeTests(ITestOutputHelper output)
         if (!File.Exists(Artifacts.PathFor("report.csv")) || !File.Exists(Artifacts.PathFor("report.html")))
             throw new Exception("Exports were not written: " + string.Join("; ", ui.Errors));
 
+        await Round8Steps(vm, window, ui, log);
+
         // Dark mode.
         group = vm.Groups.FirstOrDefault(g => g.Source == "Application Error") ?? vm.Groups.First();
         group.IsExpanded = true;
@@ -282,6 +284,24 @@ public class UiSmokeTests(ITestOutputHelper output)
         if (fleet.Rows.Count != 2 || fleet.Rows.Count(r => r.Failed) != 1)
             throw new Exception("Multi-PC scan should show one scanned and one failed computer: " + fleet.StatusText);
         Screenshot(fleetWindow, "06-fleet.png");
+        fleet.ListName = "Smoke test PCs";
+        fleet.SaveListCommand.Execute(null);
+        if (!fleet.SavedLists.Contains("Smoke test PCs")) throw new Exception("Saving a computer list didn't work: " + fleet.StatusText);
+        fleet.Show = FleetShow.Failed;
+        if (fleet.Rows.Count != 1 || !fleet.Rows[0].Failed) throw new Exception("Fleet filter 'Couldn't scan' is wrong");
+        fleet.Show = FleetShow.All;
+        fleet.SortBy = FleetSort.Computer;
+        fleet.FilterText = "no-such";
+        await Idle();
+        log.Add($"Fleet filtered: {fleet.StatusText}");
+        if (fleet.Rows.Count != 1) throw new Exception("Fleet text filter is wrong");
+        Screenshot(fleetWindow, "06b-fleet-filter.png");
+        fleet.FilterText = "";
+        fleet.ComputersText = "";
+        fleet.SelectedList = null;
+        fleet.SelectedList = "Smoke test PCs";
+        if (!fleet.ComputersText.Contains("eventtriage-no-such-host")) throw new Exception("Loading a saved list didn't fill the computers");
+        fleet.DeleteListCommand.Execute(null);
         ui.SavePaths.Enqueue(Artifacts.PathFor("fleet.html"));
         fleet.SaveHtmlCommand.Execute(null);
         if (!File.Exists(Artifacts.PathFor("fleet.html"))) throw new Exception("Fleet HTML was not written: " + string.Join("; ", ui.Errors));
@@ -303,6 +323,154 @@ public class UiSmokeTests(ITestOutputHelper output)
         compare.CopyCommand.Execute(null);
         if (ui.Clipboard?.Contains(" vs ") != true) throw new Exception("Comparison was not copied");
         compareWindow.Close();
+    }
+
+    /// <summary>Time filters, ticket formats, search online, settings and branding, hide / flag, save logs, history.</summary>
+    private static async Task Round8Steps(MainViewModel vm, MainWindow window, FakeUi ui, List<string> log)
+    {
+        // Click an activity bar: the Events tab shows just that hour.
+        var bar = vm.ActivityBars.LastOrDefault(b => b.Bucket.Events > 0) ?? throw new Exception("No activity bar with events");
+        vm.FilterToBarCommand.Execute(bar);
+        await Idle();
+        log.Add($"Activity bar filter: {vm.ActiveFilterText} | {vm.StatusText}");
+        if (vm.SelectedTab != MainViewModel.EventsTab) throw new Exception("Clicking an activity bar should open the Events tab");
+        if (vm.ActiveFilterText?.Contains(bar.RangeText) != true) throw new Exception("The filter bar doesn't name the bar's period");
+        var shown = vm.Groups.SelectMany(g => g.Events).ToList();
+        if (shown.Count == 0) throw new Exception("Activity bar filter showed nothing");
+        if (shown.Any(e => e.Time < bar.Bucket.Start || e.Time > bar.Bucket.End)) throw new Exception("Activity bar filter let other times through");
+        Screenshot(window, "09-activity-filter.png");
+
+        // What happened just before this: from the timeline if it has trouble, else from the selected event.
+        object target = vm.TimelineLines.FirstOrDefault(t => t.CanLookBack) as object ?? shown[0].Time;
+        vm.ShowBeforeCommand.Execute(target);
+        await Idle();
+        log.Add($"Before this ({target}): {vm.ActiveFilterText} | {vm.StatusText}");
+        if (vm.TimeFrom is null || vm.ActiveFilterText?.Contains("10 minutes before") != true) throw new Exception("Before this didn't set a time filter");
+        if (vm.Groups.SelectMany(g => g.Events).Any(e => e.Time < vm.TimeFrom || e.Time > vm.TimeTo)) throw new Exception("Before this let other times through");
+        Screenshot(window, "10-before-this.png");
+        vm.ClearFiltersCommand.Execute(null);
+        if (vm.TimeFrom is not null || vm.ActiveFilterText is not null) throw new Exception("Show all left the time filter on");
+
+        // Ticket formats.
+        vm.CopyFormatCommand.Execute("Markdown");
+        File.WriteAllText(Artifacts.PathFor("ticket-markdown.md"), ui.Clipboard ?? "");
+        if (ui.Clipboard?.StartsWith("### EventTriage: ") != true) throw new Exception("Markdown summary was not copied");
+        vm.CopyFormatCommand.Execute("Short");
+        File.WriteAllText(Artifacts.PathFor("ticket-short.txt"), ui.Clipboard ?? "");
+        if (ui.Clipboard?.StartsWith(Environment.MachineName + ": ", StringComparison.OrdinalIgnoreCase) != true) throw new Exception("Short summary was not copied: " + ui.Clipboard);
+
+        // Search online: only the source and ID go in the address.
+        var ev = vm.Groups.SelectMany(g => g.Events).First();
+        vm.SearchOnlineCommand.Execute(ev);
+        var url = ui.Opened.LastOrDefault() ?? "";
+        log.Add($"Search online: {url}");
+        if (!url.StartsWith("https://www.google.com/search?q=") || url.Contains(Environment.MachineName, StringComparison.OrdinalIgnoreCase))
+            throw new Exception("Search online opened the wrong address: " + url);
+
+        // Settings: branding, text size, ticket format.
+        var logo = Artifacts.PathFor("logo.png");
+        WriteLogo(logo);
+        ui.SettingsAnswer = s =>
+        {
+            s.CompanyName = "Example IT Services";
+            s.LogoPath = logo;
+            s.ZoomPercent = 125;
+            s.TicketFormat = EventTriage.Core.Export.TicketFormat.Markdown;
+            return true;
+        };
+        vm.OpenSettingsCommand.Execute(null);
+        vm.SelectedTab = MainViewModel.OverviewTab;
+        await Idle();
+        log.Add($"Settings: zoom {vm.ZoomPercent}%, copy button '{vm.CopyTicketText}'");
+        if (vm.ZoomPercent != 125 || vm.CopyTicketText != "Copy for ticket (Markdown)") throw new Exception("Settings were not applied");
+        Screenshot(window, "11-text-size.png");
+        vm.ZoomOutCommand.Execute(null);
+        if (vm.ZoomPercent != 115) throw new Exception("Ctrl+Minus didn't shrink the text");
+        vm.ZoomResetCommand.Execute(null);
+        ui.SavePaths.Enqueue(Artifacts.PathFor("report-branded.html"));
+        vm.ExportHtmlCommand.Execute(null);
+        var branded = File.ReadAllText(Artifacts.PathFor("report-branded.html"));
+        if (!branded.Contains("Example IT Services") || !branded.Contains("data:image/png;base64,")) throw new Exception("HTML report isn't branded");
+
+        // The settings window itself, and the flag dialog, for the screenshots.
+        var settingsWindow = new SettingsWindow { DataContext = new SettingsViewModel(new UserSettings { CompanyName = "Example IT Services", LogoPath = logo, ZoomPercent = 100 }, ui) };
+        settingsWindow.Show();
+        await Idle();
+        Screenshot(settingsWindow, "12-settings.png");
+        settingsWindow.Close();
+
+        // High contrast.
+        ThemeManager.Apply(false, highContrast: true);
+        await Idle();
+        Screenshot(window, "13-high-contrast.png");
+        ThemeManager.Apply(false);
+        await Idle();
+
+        // Flag one unknown error and hide another, from the app; each rescans with the new rules.json.
+        var unknown = vm.Result!.Events.Where(e => e.Flag is null && e.Ignored is null)
+            .GroupBy(e => (e.ProviderName, e.EventId)).Select(g => g.First()).ToList();
+        log.Add($"Unflagged kinds on this PC: {unknown.Count}");
+        if (unknown.Count >= 1)
+        {
+            var toFlag = new EventViewModel(unknown[0]);
+            var flagWindow = new FlagRuleWindow { DataContext = new FlagRuleViewModel(toFlag.Source, toFlag.EventId, ["Disk / storage", "Other"]) };
+            flagWindow.Show();
+            await Idle();
+            Screenshot(flagWindow, "14-flag-dialog.png");
+            flagWindow.Close();
+
+            ui.FlagAnswer = p => { p.Title = "Smoke test flag"; p.Severity = RuleSeverity.Low; return p; };
+            await vm.FlagEventCommand.ExecuteAsync(toFlag);
+            await Idle();
+            log.Add($"Flag: {vm.ProgressText} | errors={string.Join("; ", ui.Errors)}");
+            if (!vm.Result!.Events.Any(e => e.ProviderName == unknown[0].ProviderName && e.EventId == unknown[0].EventId && e.Flag?.Title == "Smoke test flag"))
+                throw new Exception("Flag this didn't flag the event after the rescan");
+        }
+        if (unknown.Count >= 2)
+        {
+            ui.ConfirmAnswer = true;
+            await vm.HideAsHarmlessCommand.ExecuteAsync(new EventViewModel(unknown[1]));
+            ui.ConfirmAnswer = false;
+            await Idle();
+            log.Add($"Hide: {vm.ProgressText} | errors={string.Join("; ", ui.Errors)}");
+            if (!vm.Result!.IgnoredEvents.Any(e => e.ProviderName == unknown[1].ProviderName && e.EventId == unknown[1].EventId))
+                throw new Exception("Hide as harmless didn't hide the event after the rescan");
+        }
+
+        // Save this PC's logs.
+        var zip = Artifacts.PathFor("logs.zip");
+        if (!vm.SaveLogsCommand.CanExecute(null)) throw new Exception("Save logs should be available for this PC");
+        await vm.SaveLogsToAsync(zip);
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(zip))
+        {
+            var names = archive.Entries.Select(e => e.FullName).ToList();
+            log.Add($"Logs zip: {new FileInfo(zip).Length:N0} bytes: {string.Join(", ", names.Where(n => !n.Contains('/')))} | {vm.ProgressText}");
+            if (!names.Contains("System.evtx") || !names.Contains("Application.evtx") || !names.Contains("report.html"))
+                throw new Exception("The logs zip is missing files: " + string.Join(", ", names));
+        }
+
+        // History: a few scans of this PC give dots and a trend.
+        await vm.ScanCommand.ExecuteAsync(null);
+        await Idle();
+        log.Add($"History: {vm.HistoryDots.Count} dot(s), {vm.TrendText}");
+        if (!vm.HasHistory || vm.TrendText is null) throw new Exception("No history after several scans of this PC");
+        vm.SelectedTab = MainViewModel.OverviewTab;
+        await Idle();
+        Screenshot(window, "15-history.png");
+
+        // Window position is remembered.
+        vm.SavePlacement(10, 20, 1200, 800, false);
+        if (vm.SavedPlacement is not { Width: 1200 }) throw new Exception("Window placement wasn't saved");
+    }
+
+    /// <summary>A small solid PNG to stand in for a company logo.</summary>
+    private static void WriteLogo(string path)
+    {
+        var bitmap = BitmapSource.Create(2, 2, 96, 96, PixelFormats.Bgra32, null, new byte[] { 200, 90, 40, 255, 200, 90, 40, 255, 200, 90, 40, 255, 200, 90, 40, 255 }, 8);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = File.Create(path);
+        encoder.Save(stream);
     }
 
     private static async Task Idle()

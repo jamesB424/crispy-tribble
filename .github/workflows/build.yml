@@ -186,6 +186,13 @@ jobs:
           Copy-Item smoke-artifacts/06-fleet.png docs/screenshots/fleet.png -Force
           Copy-Item smoke-artifacts/08-compare.png docs/screenshots/compare.png -Force
           Copy-Item smoke-artifacts/07-saved-log.png docs/screenshots/saved-log.png -Force
+          Copy-Item smoke-artifacts/09-activity-filter.png docs/screenshots/activity-filter.png -Force -ErrorAction SilentlyContinue
+          Copy-Item smoke-artifacts/10-before-this.png docs/screenshots/before-this.png -Force -ErrorAction SilentlyContinue
+          Copy-Item smoke-artifacts/12-settings.png docs/screenshots/settings.png -Force -ErrorAction SilentlyContinue
+          Copy-Item smoke-artifacts/13-high-contrast.png docs/screenshots/high-contrast.png -Force -ErrorAction SilentlyContinue
+          Copy-Item smoke-artifacts/14-flag-dialog.png docs/screenshots/flag-dialog.png -Force -ErrorAction SilentlyContinue
+          Copy-Item smoke-artifacts/15-history.png docs/screenshots/history.png -Force -ErrorAction SilentlyContinue
+          Copy-Item smoke-artifacts/06b-fleet-filter.png docs/screenshots/fleet-filter.png -Force -ErrorAction SilentlyContinue
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/screenshots

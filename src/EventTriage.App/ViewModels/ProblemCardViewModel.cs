@@ -19,6 +19,7 @@ public sealed partial class ProblemCardViewModel : ObservableObject
         Title = f.Title;
         Detail = f.Detail;
         Fix = f.Fix;
+        Time = f.Time;
         Kind = "Problem";
     }
 
@@ -37,6 +38,11 @@ public sealed partial class ProblemCardViewModel : ObservableObject
     public string Title { get; }
     public string? Detail { get; }
     public string? Fix { get; }
+
+    /// <summary>When it happened, for "What happened before this". Null for health checks and findings without a time.</summary>
+    public DateTime? Time { get; }
+
+    public bool HasTime => Time is not null;
 
     /// <summary>"Problem" (a finding) or "Health" (a health check that isn't fine).</summary>
     public string Kind { get; }

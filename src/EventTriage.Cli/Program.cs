@@ -85,7 +85,9 @@ public static class Program
             {
                 OutputFormat.Json => JsonReportBuilder.Build(result, options.IncludeAllEvents, comparison),
                 OutputFormat.Csv => CsvExporter.Build(result),
-                OutputFormat.Html => HtmlReportBuilder.Build(result),
+                OutputFormat.Html => HtmlReportBuilder.Build(result, branding: Branding(options, Info)),
+                OutputFormat.Markdown => TicketFormats.Build(result, TicketFormat.Markdown, comparison),
+                OutputFormat.Short => TicketFormats.Build(result, TicketFormat.Short, comparison),
                 _ => TicketSummaryBuilder.Build(result, comparison: comparison),
             };
 
@@ -143,6 +145,16 @@ public static class Program
     }
 
     /// <summary>Scans several computers and prints one red/amber/green table, worst first.</summary>
+    private static ReportBranding? Branding(CliOptions options, Action<string> info)
+    {
+        if (options.BrandName is null && options.BrandLogo is null) return null;
+        if (options.BrandLogo is { } logo && !File.Exists(logo)) info($"Warning: logo file {logo} not found; leaving it off.");
+        var b = ReportBranding.From(options.BrandName, options.BrandLogo);
+        if (options.BrandLogo is not null && File.Exists(options.BrandLogo) && b.LogoDataUri is null)
+            info("Warning: the logo must be a png, jpg, gif, bmp or svg file up to 1 MB; leaving it off.");
+        return b;
+    }
+
     private static async Task<int> ScanFleet(CliOptions options, RuleEngine engine, Action<string> info, CancellationToken ct)
     {
         var names = new List<string>(options.Computers);
@@ -175,6 +187,7 @@ public static class Program
             }
         }, ct);
         var at = DateTime.Now;
+        var branding = Branding(options, info);
 
         Dictionary<string, string>? links = null;
         if (options.ReportsDir is { } dir)
@@ -184,7 +197,7 @@ public static class Program
             foreach (var r in rows.Where(r => r.Result is not null))
             {
                 var fileName = $"EventTriage_{Safe(r.Computer)}_{at:yyyyMMdd_HHmm}.html";
-                HtmlReportBuilder.Write(r.Result!, Path.Combine(dir, fileName));
+                HtmlReportBuilder.Write(r.Result!, Path.Combine(dir, fileName), branding);
                 // Links in the table are relative to where the table is saved.
                 var tableDir = options.OutputPath is { } o ? Path.GetDirectoryName(Path.GetFullPath(o))! : Directory.GetCurrentDirectory();
                 links[r.Computer] = Path.GetRelativePath(tableDir, Path.Combine(Path.GetFullPath(dir), fileName)).Replace('\\', '/');
@@ -196,7 +209,7 @@ public static class Program
         {
             OutputFormat.Json => FleetReport.Json(rows, window, at),
             OutputFormat.Csv => FleetReport.Csv(rows),
-            OutputFormat.Html => FleetReport.Html(rows, window, at, links),
+            OutputFormat.Html => FleetReport.Html(rows, window, at, links, branding),
             _ => FleetReport.Text(rows, window, at),
         };
         if (options.OutputPath is { } path)

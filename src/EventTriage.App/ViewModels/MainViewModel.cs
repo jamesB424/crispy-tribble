@@ -7,6 +7,7 @@ using EventTriage.Collection;
 using EventTriage.Core.Analysis;
 using EventTriage.Core.Baselines;
 using EventTriage.Core.Export;
+using EventTriage.Core.History;
 using EventTriage.Core.Models;
 using EventTriage.Core.Rules;
 
@@ -34,7 +35,10 @@ public sealed partial class MainViewModel : ObservableObject
         IsElevated = isElevated;
         IsDarkMode = settings.DarkMode ?? false;
         ComputerName = options.ComputerName ?? "";
-        SelectedWindow = options.Window;
+        // The window from last time, unless the command line named one.
+        SelectedWindow = !options.WindowGiven && StartupOptions.WindowFromCode(settings.LastWindow) is { } last ? last : options.Window;
+        SelectedTab = settings.LastTab is >= OverviewTab and <= MoreTab ? settings.LastTab.Value : OverviewTab;
+        ZoomPercent = Math.Clamp(settings.ZoomPercent ?? 100, MinZoom, MaxZoom);
         RecentComputers = new ObservableCollection<string>(settings.RecentComputers ?? []);
         LoadRules();
     }
@@ -97,7 +101,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ReloadRulesCommand), nameof(CopySummaryCommand), nameof(ExportCsvCommand), nameof(ExportHtmlCommand),
-        nameof(SaveBaselineCommand), nameof(OpenFilesCommand), nameof(OpenCompareCommand), nameof(ScanCommand))]
+        nameof(SaveBaselineCommand), nameof(OpenFilesCommand), nameof(OpenCompareCommand), nameof(ScanCommand), nameof(SaveLogsCommand),
+        nameof(CopyFormatCommand))]
     [NotifyPropertyChangedFor(nameof(IsAllClear))]
     private bool _isBusy;
 
@@ -118,7 +123,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasResult), nameof(EventsTabText))]
-    [NotifyCanExecuteChangedFor(nameof(CopySummaryCommand), nameof(ExportCsvCommand), nameof(ExportHtmlCommand), nameof(SaveBaselineCommand), nameof(OpenCompareCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CopySummaryCommand), nameof(ExportCsvCommand), nameof(ExportHtmlCommand), nameof(SaveBaselineCommand), nameof(OpenCompareCommand),
+        nameof(SaveLogsCommand), nameof(CopyFormatCommand))]
     [NotifyPropertyChangedFor(nameof(IsAllClear))]
     private TriageResult? _result;
 
@@ -221,7 +227,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnIsDarkModeChanged(bool value)
     {
-        _ui.ApplyTheme(value);
+        _ui.ApplyTheme(value, _settings.HighContrast ?? false);
         _settings.DarkMode = value;
         _settings.Save();
     }
@@ -316,7 +322,7 @@ public sealed partial class MainViewModel : ObservableObject
         LogWarning = null;
         ProgressPercent = 0;
         ScanSteps.Clear();
-        SelectedTab = SelectedTab == EventsTab ? EventsTab : OverviewTab;
+        // Stay on Events or Timeline if that's where the user is; the Overview shows the scan's progress.
         ProgressText = files.Count > 0 ? "Reading saved log..." : "Starting scan...";
 
         var computer = string.IsNullOrWhiteSpace(ComputerName) ? null : ComputerName.Trim();
@@ -342,6 +348,7 @@ public sealed partial class MainViewModel : ObservableObject
             };
             var result = await Scanner.ScanAsync(_analyzer.Engine, scan, progress, ct, steps.Report, _collector);
             LoadedFiles = files;
+            ClearTimeFilter();
             ApplyResult(result);
             if (files.Count == 0 && CollectionRequest.IsRemoteName(computer)) RememberComputer(computer!);
             ProgressText = $"Scan finished at {DateTime.Now:HH:mm:ss}.";
@@ -423,6 +430,7 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var card in cards) card.Actions = FixAction.For(card, remote, result.Machine.IsFromFile);
         ProblemCards = cards;
         BuildActivity(result);
+        RecordHistory(result);
         var okChecks = result.Health.Count(h => h.Status == StatusColor.Green);
         var parts = new List<string>
         {
@@ -442,9 +450,7 @@ public sealed partial class MainViewModel : ObservableObject
               $" ({g.GraphicsLiveDumps.Count()} GPU live dump(s), {g.VendorLogs.Count} vendor log/dump file(s) with errors)"
             : "";
         Findings = result.Findings.ToList();
-        TimelineLines = result.Timeline
-            .Select(t => $"{t.Time:yyyy-MM-dd HH:mm}  {t.Kind,-18} {t.Text}" + (t.Count > 1 ? $"  ({t.CountText})" : ""))
-            .ToList();
+        TimelineLines = result.Timeline.Select(t => new TimelineRowViewModel(t)).ToList();
         TimelineHeader = $"Timeline: {result.Timeline.Count} entries (boots, restarts, crashes, updates, driver and software installs)";
         AppCrashLines = result.AppCrashes.Select(a => $"{a.Text} (last {a.Last:yyyy-MM-dd HH:mm})").ToList();
         AppCrashHeader = $"App crashes and hangs: {result.AppCrashes.Sum(a => a.Total)} in {result.AppCrashes.Count} program(s)";
@@ -476,7 +482,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasTimelineLines))]
-    private IReadOnlyList<string> _timelineLines = [];
+    private IReadOnlyList<TimelineRowViewModel> _timelineLines = [];
 
     public bool HasTimelineLines => TimelineLines.Count > 0;
 
@@ -618,6 +624,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (!string.IsNullOrWhiteSpace(SearchText)) filterParts.Add($"\"{SearchText.Trim()}\"");
         if (FlaggedOnly) filterParts.Add("flagged only");
         if (SinceBaselineOnly && Comparison is not null) filterParts.Add("since baseline");
+        if (TimeFilterLabel is { } when) filterParts.Add(when);
         ActiveFilterText = filterParts.Count == 0 ? null : "Showing: " + string.Join(" + ", filterParts);
 
         var list = new List<GroupViewModel>();
@@ -651,10 +658,15 @@ public sealed partial class MainViewModel : ObservableObject
         var terms = (SearchText ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var flaggedOnly = FlaggedOnly;
         var comparison = SinceBaselineOnly ? Comparison : null;
-        if (categories.Count == 0 && terms.Length == 0 && !flaggedOnly && comparison is null) return null;
+        var from = TimeFrom;
+        var to = TimeTo;
+        var timed = from is not null || to is not null;
+        if (categories.Count == 0 && terms.Length == 0 && !flaggedOnly && comparison is null && !timed) return null;
 
         return e =>
             (!flaggedOnly || e.IsFlagged) &&
+            (from is null || e.Time >= from) &&
+            (to is null || e.Time <= to) &&
             (comparison is null || comparison.IsNew(e.Model)) &&
             (categories.Count == 0 || (e.Category is not null && categories.Contains(e.Category))) &&
             terms.All(e.Matches); // every word must match somewhere
@@ -687,6 +699,7 @@ public sealed partial class MainViewModel : ObservableObject
         SearchText = "";
         FlaggedOnly = false;
         SinceBaselineOnly = false;
+        ClearTimeFilter();
         ApplyFilter();
     }
 
@@ -726,10 +739,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void CopySummary()
     {
         if (Result is null) return;
-        var text = TicketSummaryBuilder.Build(Result, comparison: Comparison);
-        ProgressText = _ui.SetClipboardText(text)
-            ? "Summary copied. Paste it into the ticket."
-            : "Clipboard is busy; try again.";
+        CopyAs(DefaultTicketFormat);
     }
 
     [RelayCommand(CanExecute = nameof(CanExport))]
@@ -747,7 +757,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (Result is null) return;
         var path = _ui.PickSaveFile("Export HTML report", "HTML report (*.html)|*.html", DefaultExportName("html"));
         if (path is null) return;
-        Export(() => HtmlReportBuilder.Write(Result, path), path, open: true);
+        Export(() => HtmlReportBuilder.Write(Result, path, Branding()), path, open: true);
     }
 
     private void Export(Action write, string path, bool open)
@@ -780,7 +790,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (IsBusy) return;
             ComputerName = computer;
             ScanCommand.Execute(null);
-        }));
+        }, _settings, Branding));
 
     /// <summary>Opens a Windows tool or runs a safe fix from a problem card.</summary>
     [RelayCommand]
@@ -837,10 +847,13 @@ public sealed partial class MainViewModel : ObservableObject
     private void OpenRulesFile() => _ui.OpenWithShell(_rulesPath);
 
     [RelayCommand(CanExecute = nameof(CanReloadRules))]
-    private async Task ReloadRulesAsync()
+    private Task ReloadRulesAsync() => RescanAsync();
+
+    /// <summary>Re-reads rules.json and scans the same thing again: the saved files if those are showing, else the computer.</summary>
+    private Task RescanAsync()
     {
         LoadRules();
-        await ScanCommand.ExecuteAsync(null);
+        return RunScanAsync(LoadedFiles, CancellationToken.None);
     }
 
     private bool CanReloadRules() => !IsBusy;

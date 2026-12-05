@@ -20,6 +20,7 @@ public static class Glyphs
     public const string Clock = "";     // Recent
     public const string Stopwatch = "";
     public const string Shield = "";
+    public const string Battery = "\uE83F"; // Battery10
     public const string Info = "";
 
     public static string ForCategory(string category) => category switch
@@ -61,6 +62,10 @@ public static class Glyphs
     {
         bool Has(string s) => name.Contains(s, StringComparison.OrdinalIgnoreCase);
         if (Has("space") || Has("disk")) return Disk;
+        if (Has("BitLocker") || Has("TPM") || Has("Firewall")) return Lock;
+        if (Has("battery")) return Battery;
+        if (Has("activation")) return Certificate;
+        if (Has("Device drivers")) return Hardware;
         if (Has("reboot") || Has("uptime")) return Power;
         if (Has("update")) return Update;
         if (Has("antivirus")) return Shield;

@@ -16,7 +16,7 @@ public partial class App : Application
         var options = StartupOptions.Parse(e.Args);
         var settings = UserSettings.Load();
         settings.DarkMode ??= ThemeManager.SystemPrefersDark();
-        ThemeManager.Apply(settings.DarkMode.Value);
+        ThemeManager.Apply(settings.DarkMode.Value, settings.HighContrast ?? false);
 
         var viewModel = new MainViewModel(new EventLogCollector(), new UiServices(), AppPaths.RulesFile, options, settings, ElevationService.IsElevated());
         var window = new MainWindow { DataContext = viewModel };

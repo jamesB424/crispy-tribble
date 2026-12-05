@@ -49,6 +49,12 @@ public sealed record FixAction(string Label, string File, string? Arguments = nu
             if (Has("Pending reboot") || Has("Uptime") || Has("Last Windows update")) return [WindowsUpdate];
             if (Has("Antivirus"))
                 return Has("Real-time protection is off") ? [DefenderOn, WindowsSecurity] : [WindowsSecurity];
+            if (Has("BitLocker")) return [new("BitLocker settings", "control.exe", "/name Microsoft.BitLockerDriveEncryption")];
+            if (Has("Battery")) return [new("Power settings", "ms-settings:powersleep")];
+            if (Has("Windows activation")) return [new("Activation settings", "ms-settings:activation")];
+            if (Has("Firewall")) return [new("Firewall settings", "windowsdefender://network"), new("Advanced firewall", "wf.msc")];
+            if (Has("Device drivers")) return [DeviceManager];
+            if (Has("TPM")) return [new("TPM management", "tpm.msc"), new("Device security", "windowsdefender://devicesecurity")];
             if (Has("Blue screen") || Has("Stability")) return [Reliability];
             if (Has("GPU") || Has("graphics")) return [DeviceManager];
             return [EventViewer];
