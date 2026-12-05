@@ -230,7 +230,9 @@ public class UiSmokeTests(ITestOutputHelper output)
         await vm.ScanCommand.ExecuteAsync(null);
         await Idle();
         log.Add($"Custom range: {vm.Result?.Window.Label} | {vm.ShortSummary}");
-        if (vm.Result is null || vm.Result.Window.IsCustom || vm.Result.Window.StartAt(vm.Result.CollectedAt) != DateTime.Today.AddDays(-2))
+        // The window is measured back from when the scan started, a moment before the result's timestamp.
+        if (vm.Result is null || vm.Result.Window.IsCustom ||
+            (vm.Result.Window.StartAt(vm.Result.CollectedAt) - DateTime.Today.AddDays(-2)).Duration() > TimeSpan.FromMinutes(1))
             throw new Exception("Custom range scan used the wrong window: " + vm.Result?.Window.Label);
         vm.SelectedWindow = TimeWindow.OneDay;
 

@@ -55,7 +55,7 @@ public static class Program
 
             var target = options.Files.Count > 0 ? string.Join(", ", options.Files.Select(Path.GetFileName))
                 : remote ? options.ComputerName!.Trim() : Environment.MachineName;
-            Info(options.Files.Count > 0 ? $"Reading {target}..." : $"Scanning {target}, {window.Label.ToLowerInvariant()}...");
+            Info(options.Files.Count > 0 ? $"Reading {target}..." : $"Scanning {target}, {window.InlineLabel}...");
 
             var lastLine = "";
             var progress = new SyncProgress<CollectionProgress>(p =>
@@ -163,7 +163,7 @@ public static class Program
         }
 
         var window = options.ResolveWindow(DateTime.Now);
-        info($"Scanning {names.Count} computer(s), {window.Label.ToLowerInvariant()}, {options.Parallel} at a time...");
+        info($"Scanning {names.Count} computer(s), {window.InlineLabel}, {options.Parallel} at a time...");
         var finished = 0;
         var gate = new object();
         var rows = await FleetScanner.ScanAsync(engine, names, window, options.SkipHealth, options.Parallel, row =>

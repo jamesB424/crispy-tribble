@@ -429,7 +429,7 @@ public sealed partial class MainViewModel : ObservableObject
             ProblemCards.Count switch { 0 => "Nothing to fix", 1 => "1 thing to fix", var n => $"{n} things to fix" },
         };
         if (okChecks > 0) parts.Add($"{okChecks} health checks OK");
-        parts.Add($"{result.Events.Count} events, {result.Window.Label.ToLowerInvariant()}");
+        parts.Add($"{result.Events.Count} events, {result.Window.InlineLabel}");
         ShortSummary = string.Join("  \u00b7  ", parts);
         Health = result.Health.Select(h => new HealthItemViewModel(h)).OrderByDescending(h => h.IsUnknown ? -1 : (int)h.Status).ToList();
         CrashLines = BuildCrashLines(result);

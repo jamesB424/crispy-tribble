@@ -83,5 +83,18 @@ public sealed record TimeWindow(string Label, TimeSpan Duration)
 
     public bool IsFromFile { get; init; }
 
+    /// <summary>The label for use mid-sentence: "last 24 hours", "since last boot (5 Dec 08:14)", "3 Dec to 5 Dec 2026".</summary>
+    public string InlineLabel => Label.StartsWith("Last ", StringComparison.Ordinal) || Label.StartsWith("Since ", StringComparison.Ordinal) || Label.StartsWith("Saved ", StringComparison.Ordinal)
+        ? char.ToLowerInvariant(Label[0]) + Label[1..]
+        : Label;
+
+    /// <summary>"from the last 24 hours", "since last boot (5 Dec 08:14)", "from 3 Dec to 5 Dec 2026", "on 3 Dec 2026", "in the saved log ...".</summary>
+    public string FromPhrase =>
+        Label.StartsWith("Last ", StringComparison.Ordinal) ? "from the " + InlineLabel
+        : Label.StartsWith("Since ", StringComparison.Ordinal) ? InlineLabel
+        : Label.StartsWith("Saved log: ", StringComparison.Ordinal) ? "in the saved log " + Label["Saved log: ".Length..]
+        : Label.Contains(" to ", StringComparison.Ordinal) ? "from " + Label
+        : "on " + Label;
+
     public override string ToString() => Label;
 }

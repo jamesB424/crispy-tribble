@@ -24,7 +24,7 @@
 <main class="wrap prose">
 
   <h1>Privacy policy</h1>
-  <p class="small">Last updated 4 December 2026.</p>
+  <p class="small">Last updated 5 December 2026.</p>
 
   <p>Short version: EventTriage doesn't collect anything about you, doesn't phone home, and keeps its results on
     your PC. This page covers the EventTriage app and command-line tool, and this website.</p>
@@ -43,11 +43,15 @@
   <h3>What it sends</h3>
   <p>Nothing. EventTriage will not transfer any information to other networked systems unless specifically
     requested by the user or the person installing or operating it. There is no telemetry, no analytics, no crash
-    reporting, no update check, no ads and no account. The only network traffic it makes is to read event logs on
-    other computers when you ask it to.</p>
+    reporting, no automatic update check, no ads and no account. The only network traffic it makes is to read event
+    logs on other computers when you ask it to, and, only when you click <strong>Check for updates</strong>, one
+    request to GitHub's public API (<code>api.github.com</code>) for the version number of the latest release. That
+    request sends nothing about you or your PCs beyond what any web request does (your IP address, and a user agent
+    naming EventTriage).</p>
 
   <h3>What it saves</h3>
-  <p>It saves your settings and any baselines you choose to save in
+  <p>It saves your settings (dark mode and the list of computers you've scanned recently) and any baselines you
+    choose to save in
     <code>%LOCALAPPDATA%\EventTriage</code> on your own PC. Reports, CSV, HTML and JSON files are saved only where
     you choose, and the ticket summary goes only to your clipboard when you click Copy. What you do with them after
     that is up to you. Delete that folder to remove everything EventTriage has saved.</p>

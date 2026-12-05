@@ -66,6 +66,16 @@ public class Round7Tests
     }
 
     [Fact]
+    public void Window_phrases_read_naturally_in_a_sentence()
+    {
+        Assert.Equal("from the last 24 hours", TimeWindow.OneDay.FromPhrase);
+        Assert.StartsWith("since last boot (", TimeWindow.SinceBoot.ResolveBoot(Now.AddHours(-3), Now).FromPhrase);
+        Assert.Equal("from 28 Nov to 30 Nov 2026", TimeWindow.Between(new(2026, 11, 28), new(2026, 11, 30), Now).FromPhrase);
+        Assert.Equal("on 2 Dec 2026", TimeWindow.Between(new(2026, 12, 2), new(2026, 12, 2), Now).FromPhrase);
+        Assert.Equal("last 7 days", TimeWindow.SevenDays.InlineLabel);
+    }
+
+    [Fact]
     public void Query_with_an_end_offset_bounds_both_sides()
     {
         var x = EventQueryBuilder.BuildXPath("Level=2", TimeSpan.FromHours(48), TimeSpan.FromHours(24));
