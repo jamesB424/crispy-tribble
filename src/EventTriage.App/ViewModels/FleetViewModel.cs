@@ -103,7 +103,7 @@ public sealed partial class FleetViewModel : ObservableObject
 
     // ---- Sort and filter the table ----
 
-    public IReadOnlyList<KeyValuePair<FleetSort, string>> SortChoices { get; } =
+    public IReadOnlyList<Choice<FleetSort>> SortChoices { get; } =
     [
         new(FleetSort.WorstFirst, "Worst first"),
         new(FleetSort.Computer, "Computer name"),
@@ -111,7 +111,7 @@ public sealed partial class FleetViewModel : ObservableObject
         new(FleetSort.MostFindings, "Most findings"),
     ];
 
-    public IReadOnlyList<KeyValuePair<FleetShow, string>> ShowChoices { get; } =
+    public IReadOnlyList<Choice<FleetShow>> ShowChoices { get; } =
     [
         new(FleetShow.All, "All computers"),
         new(FleetShow.Problems, "Red, amber or failed"),

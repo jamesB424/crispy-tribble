@@ -154,9 +154,9 @@
         <!-- Toolbar -->
         <Border Grid.Row="0" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="0,0,0,1" Padding="12,8">
             <DockPanel LastChildFill="False">
-                <TextBlock DockPanel.Dock="Left" Text="EventTriage" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,20,0"/>
+                <TextBlock DockPanel.Dock="Left" Text="EventTriage" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
 
-                <Grid DockPanel.Dock="Left" Width="170" VerticalAlignment="Center"
+                <Grid DockPanel.Dock="Left" Width="160" VerticalAlignment="Center"
                       ToolTip="Leave blank for this computer, or enter a domain computer name to query it remotely (needs admin rights there and the Remote Event Log Management firewall rules).">
                     <TextBox x:Name="ComputerBox" Text="{Binding ComputerName, UpdateSourceTrigger=PropertyChanged}" Padding="4,3,26,3"
                              AutomationProperties.Name="Computer (blank for this computer)"
@@ -180,7 +180,7 @@
                     </Button>
                 </Grid>
 
-                <ComboBox x:Name="WindowBox" DockPanel.Dock="Left" Width="150" VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="How far back to look"
+                <ComboBox x:Name="WindowBox" DockPanel.Dock="Left" Width="140" VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="How far back to look"
                           AutomationProperties.Name="How far back to look"
                           ItemsSource="{Binding TimeWindows}" SelectedItem="{Binding SelectedWindow}" DisplayMemberPath="Label"
                           IsEnabled="{Binding IsBusy, Converter={x:Static conv:InverseBoolConverter.Instance}}"/>
@@ -191,7 +191,7 @@
                     <DatePicker Width="120" SelectedDate="{Binding CustomTo}" ToolTip="To (end of this day)" AutomationProperties.Name="To date"/>
                 </StackPanel>
 
-                <Button DockPanel.Dock="Left" Style="{StaticResource AccentButton}" Content="_Scan" Margin="12,0,0,0" MinWidth="80"
+                <Button DockPanel.Dock="Left" Style="{StaticResource AccentButton}" Content="_Scan" Margin="10,0,0,0" MinWidth="72"
                         Command="{Binding ScanCommand}" ToolTip="Collect events now (F5)"
                         Visibility="{Binding IsBusy, Converter={x:Static conv:InverseBoolToVisibilityConverter.Instance}}"/>
                 <Button DockPanel.Dock="Left" Content="Cancel" Margin="12,0,0,0" MinWidth="80"

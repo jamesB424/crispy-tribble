@@ -32,9 +32,9 @@
         <TextBlock Text="Reading" FontSize="15" FontWeight="SemiBold" Margin="0,18,0,8"/>
         <DockPanel>
             <TextBlock Text="Text size" VerticalAlignment="Center" Width="140"/>
-            <ComboBox ItemsSource="{Binding ZoomChoices}" SelectedItem="{Binding ZoomPercent}" Width="100" HorizontalAlignment="Left"
-                      ItemStringFormat="{}{0}%" AutomationProperties.Name="Text size"/>
-            <TextBlock Text="Ctrl+Plus and Ctrl+Minus in the main window" Foreground="{DynamicResource Fg.Muted}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+            <ComboBox ItemsSource="{Binding ZoomChoices}" SelectedValuePath="Value" SelectedValue="{Binding ZoomPercent}" Width="100" HorizontalAlignment="Left"
+                      AutomationProperties.Name="Text size"/>
+            <TextBlock Text="or Ctrl+Plus / Ctrl+Minus" Foreground="{DynamicResource Fg.Muted}" VerticalAlignment="Center" Margin="10,0,0,0"/>
         </DockPanel>
         <CheckBox Content="High contrast colours" IsChecked="{Binding HighContrast}" Margin="0,10,0,0"
                   ToolTip="Strong, solid colours. Used automatically when a Windows contrast theme is on."/>
@@ -42,7 +42,7 @@
         <TextBlock Text="Copy for ticket" FontSize="15" FontWeight="SemiBold" Margin="0,18,0,8"/>
         <DockPanel>
             <TextBlock Text="Format" VerticalAlignment="Center" Width="140"/>
-            <ComboBox ItemsSource="{Binding TicketFormats}" SelectedItem="{Binding TicketFormat}" Width="140" HorizontalAlignment="Left"
+            <ComboBox ItemsSource="{Binding TicketFormats}" SelectedValuePath="Value" SelectedValue="{Binding TicketFormat}" Width="140" HorizontalAlignment="Left"
                       AutomationProperties.Name="Ticket format"/>
         </DockPanel>
         <TextBlock Text="Plain suits most ticket systems. Markdown suits tools that format text (Teams, Halo, GitHub). Short is a few lines for a quick note."

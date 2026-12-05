@@ -87,10 +87,10 @@
             <DockPanel>
                 <!-- Sort and filter -->
                 <DockPanel DockPanel.Dock="Top" Margin="10,8,10,0">
-                    <ComboBox DockPanel.Dock="Right" Width="150" Margin="6,0,0,0" ItemsSource="{Binding SortChoices}" DisplayMemberPath="Value"
-                              SelectedValuePath="Key" SelectedValue="{Binding SortBy}" ToolTip="Sort by" AutomationProperties.Name="Sort by"/>
-                    <ComboBox DockPanel.Dock="Right" Width="170" Margin="6,0,0,0" ItemsSource="{Binding ShowChoices}" DisplayMemberPath="Value"
-                              SelectedValuePath="Key" SelectedValue="{Binding Show}" ToolTip="Which computers to show" AutomationProperties.Name="Show"/>
+                    <ComboBox DockPanel.Dock="Right" Width="150" Margin="6,0,0,0" ItemsSource="{Binding SortChoices}"
+                              SelectedValuePath="Value" SelectedValue="{Binding SortBy}" ToolTip="Sort by" AutomationProperties.Name="Sort by"/>
+                    <ComboBox DockPanel.Dock="Right" Width="170" Margin="6,0,0,0" ItemsSource="{Binding ShowChoices}"
+                              SelectedValuePath="Value" SelectedValue="{Binding Show}" ToolTip="Which computers to show" AutomationProperties.Name="Show"/>
                     <Grid>
                         <TextBox Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Filter computers"/>
                         <TextBlock Text="Filter by name or headline" Margin="6,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"

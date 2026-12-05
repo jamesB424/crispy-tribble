@@ -16,7 +16,7 @@
                    Foreground="{DynamicResource Fg.Muted}" TextWrapping="Wrap" Margin="0,4,0,12"/>
 
         <TextBlock Text="Area" Style="{StaticResource SectionLabel}"/>
-        <ComboBox x:Name="CategoryBox" IsEditable="True" ItemsSource="{Binding Categories}" Text="{Binding Category, UpdateSourceTrigger=PropertyChanged}"
+        <ComboBox x:Name="CategoryBox" ItemsSource="{Binding Categories}" SelectedItem="{Binding Category}"
                   AutomationProperties.Name="Area"/>
 
         <TextBlock Text="How serious" Style="{StaticResource SectionLabel}" Margin="0,10,0,0"/>

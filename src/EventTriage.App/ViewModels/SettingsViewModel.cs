@@ -37,9 +37,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private TicketFormat _ticketFormat;
 
-    public IReadOnlyList<int> ZoomChoices { get; } = [80, 90, 100, 110, 125, 150, 175, 200];
+    public IReadOnlyList<Choice<int>> ZoomChoices { get; } =
+        new[] { 80, 90, 100, 110, 125, 150, 175, 200 }.Select(z => new Choice<int>(z, $"{z}%")).ToList();
 
-    public IReadOnlyList<TicketFormat> TicketFormats { get; } = [TicketFormat.Plain, TicketFormat.Markdown, TicketFormat.Short];
+    public IReadOnlyList<Choice<TicketFormat>> TicketFormats { get; } =
+        new[] { TicketFormat.Plain, TicketFormat.Markdown, TicketFormat.Short }.Select(f => new Choice<TicketFormat>(f, EventTriage.Core.Export.TicketFormats.Label(f))).ToList();
 
     /// <summary>Why the logo won't show, or null when it's fine (or empty).</summary>
     public string? LogoWarning
