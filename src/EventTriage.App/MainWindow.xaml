@@ -380,7 +380,7 @@
                             <TextBlock Text="{Binding ShortSummary}" FontSize="14" Foreground="{DynamicResource Fg.Muted}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                             <!-- History of this PC: one dot per scan, oldest first, and the trend -->
                             <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Visibility="{Binding HasHistory, Converter={StaticResource BoolToVisibility}}"
-                                        AutomationProperties.Name="{Binding TrendText}">
+                                        AutomationProperties.Name="{Binding TrendText, TargetNullValue=''}">
                                 <TextBlock Text="History" Foreground="{DynamicResource Fg.Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                 <ItemsControl ItemsSource="{Binding HistoryDots}" VerticalAlignment="Center" Focusable="False">
                                     <ItemsControl.ItemsPanel>
