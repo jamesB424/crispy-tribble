@@ -3,16 +3,20 @@ using EventTriage.Core.Models;
 namespace EventTriage.App.Services;
 
 /// <summary>
-/// Command line: EventTriage.exe [--computer NAME] [--window 1h|24h|7d|30d] [--no-scan]
+/// Command line: EventTriage.exe [--computer NAME] [--window 1h|24h|boot|7d|30d] [FILE.evtx...] [--no-scan]
 /// Also used to carry state across "Restart as administrator".
 /// </summary>
 public sealed record StartupOptions(string? ComputerName, TimeWindow Window, bool AutoScan)
 {
+    /// <summary>.evtx files passed on the command line (or by double-clicking one with "Open with EventTriage").</summary>
+    public IReadOnlyList<string> Files { get; init; } = [];
+
     public static StartupOptions Parse(IReadOnlyList<string> args)
     {
         string? computer = null;
         var window = TimeWindow.OneDay;
         var autoScan = true;
+        var files = new List<string>();
 
         for (var i = 0; i < args.Count; i++)
         {
@@ -29,9 +33,12 @@ public sealed record StartupOptions(string? ComputerName, TimeWindow Window, boo
                 case "--no-scan":
                     autoScan = false;
                     break;
+                default:
+                    if (args[i].EndsWith(".evtx", StringComparison.OrdinalIgnoreCase)) files.Add(args[i]);
+                    break;
             }
         }
-        return new StartupOptions(computer, window, autoScan);
+        return new StartupOptions(computer, window, autoScan) { Files = files };
     }
 
     public static TimeWindow? WindowFromCode(string? code) => code?.ToLowerInvariant() switch
@@ -40,11 +47,12 @@ public sealed record StartupOptions(string? ComputerName, TimeWindow Window, boo
         "24h" or "1d" => TimeWindow.OneDay,
         "7d" => TimeWindow.SevenDays,
         "30d" => TimeWindow.ThirtyDays,
+        "boot" => TimeWindow.SinceBoot,
         _ => null,
     };
 
     public static string CodeFor(TimeWindow w) =>
-        w == TimeWindow.OneHour ? "1h" : w == TimeWindow.SevenDays ? "7d" : w == TimeWindow.ThirtyDays ? "30d" : "24h";
+        w.IsSinceBoot ? "boot" : w == TimeWindow.OneHour ? "1h" : w == TimeWindow.SevenDays ? "7d" : w == TimeWindow.ThirtyDays ? "30d" : "24h";
 
     public static IEnumerable<string> ToArgs(string? computer, TimeWindow window)
     {

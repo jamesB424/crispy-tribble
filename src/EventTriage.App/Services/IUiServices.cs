@@ -17,4 +17,16 @@ public interface IUiServices
 
     /// <summary>Opens the multi-PC scan window (not modal).</summary>
     void ShowFleet(EventTriage.App.ViewModels.FleetViewModel viewModel);
+
+    /// <summary>Opens the two-PC comparison window (not modal).</summary>
+    void ShowCompare(EventTriage.App.ViewModels.CompareViewModel viewModel);
+
+    /// <summary>Shows an Open dialog for one or more files. Returns null if cancelled.</summary>
+    IReadOnlyList<string>? PickOpenFiles(string title, string filter);
+
+    /// <summary>Asks a yes/no question. Returns true for yes.</summary>
+    bool Confirm(string title, string message);
+
+    /// <summary>Starts a program, document or ms-settings: link, elevated if asked. Returns an error message, or null.</summary>
+    string? Launch(string file, string? arguments, bool elevate);
 }

@@ -40,6 +40,43 @@ public class CollectorSmokeTests(ITestOutputHelper output)
     }
 
     [SmokeFact]
+    public async Task Reads_a_saved_evtx_file()
+    {
+        SyntheticEvents.EnsureWritten();
+        var path = SavedLogs.Export("Application");
+        var result = await Scanner.ScanAsync(Engine, new ScanRequest { Files = [path] }, null, CancellationToken.None);
+        output.WriteLine($"{result.Window.Label}: {result.Events.Count} events from {result.Machine.ComputerName}");
+        foreach (var s in result.LogStatuses) output.WriteLine($"{s.LogName}: {s.Outcome} {s.EventCount} {s.Message}");
+
+        Assert.True(result.Machine.IsFromFile);
+        Assert.True(result.Window.IsFromFile);
+        Assert.Equal(Environment.MachineName, result.Machine.ComputerName, ignoreCase: true);
+        var crash = Assert.Single(result.Events, e => e.ProviderName == "Application Error" && e.Message.Contains("EventTriageSmoke") &&
+                                                      e.TimeCreated > DateTime.Now.AddHours(-1));
+        Assert.Equal("Application", crash.LogName);
+        Assert.Equal("App crashes / hangs", crash.Flag?.Category);
+    }
+
+    [SmokeFact]
+    public async Task Custom_range_in_the_past_excludes_today()
+    {
+        SyntheticEvents.EnsureWritten();
+        var window = TimeWindow.Between(DateTime.Today.AddDays(-3), DateTime.Today.AddDays(-1), DateTime.Now);
+        var result = await CollectAsync(window, includeSecurity: false);
+        output.WriteLine($"{window.Label}: {result.Events.Count} events");
+        Assert.DoesNotContain(result.Events, e => e.TimeCreated >= DateTime.Today);
+        Assert.DoesNotContain(result.Events, e => e.Message.Contains("EventTriageSmoke") && e.TimeCreated > DateTime.Now.AddHours(-1));
+    }
+
+    [SmokeFact]
+    public async Task Since_last_boot_resolves_on_a_real_pc()
+    {
+        var result = await Scanner.ScanAsync(Engine, new ScanRequest { Window = TimeWindow.SinceBoot, SkipHealth = true }, null, CancellationToken.None);
+        output.WriteLine(result.Window.Label);
+        Assert.StartsWith("Since last boot (", result.Window.Label);
+    }
+
+    [SmokeFact]
     public async Task Elevation_matches_security_log_access()
     {
         var elevated = ElevationService.IsElevated();

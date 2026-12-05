@@ -66,6 +66,36 @@ internal static class SyntheticEvents
     private static extern bool CloseHandle(IntPtr handle);
 }
 
+/// <summary>Saves a live log to an .evtx file with wevtutil, as a customer would send one.</summary>
+internal static class SavedLogs
+{
+    public static string Export(string log)
+    {
+        var path = Artifacts.PathFor($"{log}-saved.evtx");
+        if (File.Exists(path)) File.Delete(path);
+        // Last 2 days only, to keep the file small.
+        var psi = new ProcessStartInfo("wevtutil.exe", $"epl {log} \"{path}\" \"/q:*[System[TimeCreated[timediff(@SystemTime) <= 172800000]]]\"")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+        };
+        using var p = Process.Start(psi)!;
+        var err = p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        if (p.ExitCode != 0 || !File.Exists(path)) throw new Exception($"wevtutil epl {log} failed ({p.ExitCode}): {err}");
+        return path;
+    }
+}
+
+/// <summary>Pretends GitHub has a newer release, so the update link can be checked without the network.</summary>
+internal sealed class FakeUpdates : EventTriage.App.Services.IUpdateChecker
+{
+    public Version CurrentVersion { get; } = new(1, 6, 0);
+    public Task<EventTriage.Core.Updates.ReleaseInfo?> GetLatestAsync(CancellationToken ct) =>
+        Task.FromResult<EventTriage.Core.Updates.ReleaseInfo?>(new(new Version(1, 7, 0), "v1.7.0", "https://github.com/jamesB424/crispy-tribble/releases/tag/v1.7.0"));
+}
+
 /// <summary>Records what the app would show/copy/save instead of opening dialogs.</summary>
 internal sealed class FakeUi : IUiServices
 {
@@ -82,4 +112,12 @@ internal sealed class FakeUi : IUiServices
     public void ApplyTheme(bool dark) => ThemeManager.Apply(dark);
     public List<EventTriage.App.ViewModels.FleetViewModel> Fleets { get; } = [];
     public void ShowFleet(EventTriage.App.ViewModels.FleetViewModel viewModel) => Fleets.Add(viewModel);
+    public List<EventTriage.App.ViewModels.CompareViewModel> Compares { get; } = [];
+    public void ShowCompare(EventTriage.App.ViewModels.CompareViewModel viewModel) => Compares.Add(viewModel);
+    public Queue<IReadOnlyList<string>> OpenPaths { get; } = new();
+    public IReadOnlyList<string>? PickOpenFiles(string title, string filter) => OpenPaths.Count > 0 ? OpenPaths.Dequeue() : null;
+    public bool ConfirmAnswer { get; set; }
+    public bool Confirm(string title, string message) => ConfirmAnswer;
+    public List<string> Launched { get; } = [];
+    public string? Launch(string file, string? arguments, bool elevate) { Launched.Add($"{file} {arguments}".Trim()); return null; }
 }

@@ -47,6 +47,38 @@ public sealed class UiServices : IUiServices
     public void ShowFleet(EventTriage.App.ViewModels.FleetViewModel viewModel) =>
         new FleetWindow { DataContext = viewModel, Owner = Application.Current.MainWindow }.Show();
 
+    public void ShowCompare(EventTriage.App.ViewModels.CompareViewModel viewModel) =>
+        new CompareWindow { DataContext = viewModel, Owner = Application.Current.MainWindow }.Show();
+
+    public IReadOnlyList<string>? PickOpenFiles(string title, string filter)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = title, Filter = filter, Multiselect = true, CheckFileExists = true };
+        return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileNames : null;
+    }
+
+    public bool Confirm(string title, string message) =>
+        MessageBox.Show(Application.Current.MainWindow!, message, title, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+
+    public string? Launch(string file, string? arguments, bool elevate)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(file) { UseShellExecute = true };
+            if (!string.IsNullOrEmpty(arguments)) psi.Arguments = arguments;
+            if (elevate) psi.Verb = "runas";
+            Process.Start(psi);
+            return null;
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            return "Cancelled.";
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return ex.Message;
+        }
+    }
+
     public void OpenWithShell(string path)
     {
         try

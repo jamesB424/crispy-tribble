@@ -6,7 +6,8 @@ testing. For the short version, see the [README](../README.md).
 ## Features
 
 - **Collects events** with `EventLogReader` and structured XPath queries, newest first, on a background thread
-  with a progress indicator and Cancel (Esc). Time window: last 1 hour, 24 hours (default), 7 days or 30 days.
+  with a progress indicator and Cancel (Esc). Time window: last 1 hour, 24 hours (default), since last boot, 7 days,
+  30 days, or a custom range of whole days (pick **Custom range...** and choose From and To dates).
   - System and Application: level 1 (Critical) and 2 (Error), **plus** any event ID a rule targets at any level
     (WHEA 19, DNS Client 1014, disk 153 and similar are logged as Warnings, but you still want to see them).
   - Security: only the event IDs the rules ask for (4625, 4740 by default), since those are Audit Failure / Info.
@@ -22,13 +23,37 @@ testing. For the short version, see the [README](../README.md).
 - **At a glance**: the window opens on **Overview**: a big green, amber or red status with one line under it, then a
   card per problem (findings and health checks that aren't fine), each with an icon, a headline and the first step
   of the fix. Click a card for the full explanation and fix. The areas with events are listed under "In the event
-  logs"; click one to see those events. **Events** has the grouped list and the full message and XML, and
+  logs"; click one to see only those events (the Events tab says which filter is on, with **Show all** to clear it).
+  While a scan runs, the Overview lists each step as it finishes. With nothing to fix it says so in a green panel.
+  An **activity strip** shows when things happened: a bar per hour (or per day for longer windows), red or amber
+  when a flagged event is in it, with dots for crashes, boots and installed updates; hover a bar for the detail.
+  Every health check has a small tile underneath, worst first. **Events** has the grouped list and the full message and XML, and
   **Timeline and more** has the timeline, app crashes, graphics and crash dump panels. The HTML report follows the
   same order.
 - **Health checks** alongside the events: free space per drive, disk health (Storage/SMART), pending reboot, last
   Windows update, antivirus (Defender or a third-party product via Security Center) and uptime. Checks that need
-  attention get a card with the fix, the fine ones are listed on one line, and there's a `Health:` block in the ticket summary, and part of
-  the overall red/amber/green.
+  attention get a card with the fix, every check has a tile on the Overview, there's a `Health:` block in the ticket
+  summary, and they're part of the overall red/amber/green.
+- **One-click fixes**: problem cards have buttons that open the right Windows tool: Disk Cleanup and Storage
+  settings for low space, Windows Update, Windows Security, Reliability Monitor for crashes, Device Manager for
+  graphics, Disk Management, Memory Diagnostic, Startup apps for slow boots, network settings and Event Viewer.
+  When Defender's real-time protection is off, **Turn protection on** switches it back on after asking (Windows
+  asks for admin rights; Tamper Protection or a policy can still refuse). For a remote PC the buttons open Computer
+  Management and Event Viewer pointed at that PC. Saved logs get no buttons.
+- **Saved log files**: click **Open log file...**, drag an `.evtx` file onto the window, or open one with
+  `EventTriage.exe path\to\System.evtx`, to triage logs a customer saved from Event Viewer ("Save All Events
+  As..."). Every Critical/Error and rule event in the file is read, whatever its age; the window covers the oldest
+  to newest event. Health checks, crash dumps and graphics checks are left out, since they'd describe your PC rather
+  than theirs. Pick several files at once (System and Application) to read them together.
+
+  ![A saved log open in EventTriage](screenshots/saved-log.png)
+- **Compare two PCs**: click **Compare...**, type another computer's name (or pick a recent one, or a saved log) and
+  both are lined up side by side over the same time window: status, Windows build, uptime, each problem, each
+  health check and each event area, differences first. **Copy for ticket** copies the differences as text.
+
+  ![Comparing a PC with a saved log](screenshots/compare.png)
+- **Recent computers**: the arrow in the Computer box (or Alt+Down) lists the last 10 remote PCs you scanned, plus
+  "This computer". They're kept in `%LOCALAPPDATA%\EventTriage\settings.json`.
 - **Findings**: conclusions drawn across sources, at the top of the dashboard and ticket summary. Each unclean
   restart is paired up (Kernel-Power 41 with the EventLog 6008 from the same boot, plus any crash dump), so it reads
   "Power loss or hard reset at 18:20 (no blue screen)" or "Blue screen DPC_WATCHDOG_VIOLATION at 18:20" instead of
@@ -83,7 +108,10 @@ testing. For the short version, see the [README](../README.md).
   `%LOCALAPPDATA%\EventTriage\baselines\`.
 - **Copy for ticket** (Ctrl+Shift+C): computer name, OS build, uptime, time window, and flagged issues with
   counts and last-seen times, as plain text.
-- **Export** all results to CSV, or to a standalone HTML report (no scripts or external files).
+- **Save / Export** menu: Copy for ticket, a standalone HTML report (no scripts or external files), a CSV of every
+  event, and Save baseline.
+- **Check for updates** (status bar) asks GitHub for the newest release and offers a Download link if there is one.
+  It only runs when you click it; EventTriage never checks or connects anywhere on its own.
 - **Runs without admin**. If not elevated, System/Application results are shown, a banner explains that Security
   was skipped, and **Restart as administrator** relaunches it elevated with the same settings.
 - **Remote computer** (optional): query a domain machine by name using your current credentials.
@@ -148,10 +176,11 @@ small exes as the `EventTriage-small-win-x64` artifact, and the run summary list
 ### Command line
 
 ```
-EventTriage.exe [--computer NAME] [--window 1h|24h|7d|30d] [--no-scan]
+EventTriage.exe [--computer NAME] [--window 1h|24h|boot|7d|30d] [--no-scan] [FILE.evtx ...]
 ```
 
-The app scans the local machine for the last 24 hours on startup unless `--no-scan` is given.
+The app scans the local machine for the last 24 hours on startup unless `--no-scan` is given. Give one or more
+`.evtx` files to open them instead (so "Open with" on a saved log works).
 
 ## Command-line mode (RMM and scripts)
 
@@ -159,16 +188,19 @@ The app scans the local machine for the last 24 hours on startup unless `--no-sc
 from an RMM script, a scheduled task, or PowerShell when you can't (or don't want to) remote in.
 
 ```
-EventTriageCli.exe [-c NAME] [-w 1h|24h|7d|30d] [-f text|json|csv|html] [-o PATH] [-r rules.json]
+EventTriageCli.exe [-c NAME] [-w 1h|24h|boot|7d|30d] [--from DATE] [--to DATE] [-f text|json|csv|html] [-o PATH] [-r rules.json]
                    [--baseline PATH] [--save-baseline PATH] [--no-health] [--all-events] [--exit-zero] [-q]
 EventTriageCli.exe --computers A,B,C | --computers-file PATH | --ad-group NAME
                    [--parallel N] [--reports-dir DIR] [-w ...] [-f text|json|csv|html] [-o PATH]
+EventTriageCli.exe --file System.evtx [--file Application.evtx] [-f ...] [-o PATH]
 ```
 
 - Default output is the same plain-text ticket summary as "Copy summary for ticket", on standard output.
 - `-f json` gives machine-readable results (`overall`, `categories` with issues and counts, `logs`, flagged
   `events`; `--all-events` includes every event). `schemaVersion` is bumped only on breaking changes.
 - Progress and warnings go to standard error, so standard output stays clean. `-q` silences them.
+- `-w boot` scans since the PC last started. `--from 2026-11-28 --to 2026-11-30` scans whole days (`--to` defaults
+  to today). `--file PATH` reads a saved `.evtx` file instead of a live PC (repeat it for more files).
 - **Exit codes:** `0` green, `1` amber, `2` red, `3` scan failed (e.g. remote unreachable), `4` bad arguments.
   An RMM monitor can alert on exit code 2. Use `--exit-zero` if your tool treats any non-zero exit as a failure.
 - Run elevated (RMM agents usually run as SYSTEM) to include the Security log.
@@ -187,6 +219,10 @@ EventTriageCli.exe --computers A,B,C | --computers-file PATH | --ad-group NAME
 # Did the fix hold? Save a baseline now, compare next week
 .\EventTriageCli.exe -q --save-baseline C:\Temp\pc01-base.json
 .\EventTriageCli.exe -q --baseline C:\Temp\pc01-base.json
+# What happened since the last reboot?
+.\EventTriageCli.exe -w boot
+# A log file a customer sent
+.\EventTriageCli.exe --file C:\Temp\System.evtx --file C:\Temp\Application.evtx -f html -o C:\Temp\theirs.html
 # JSON for a dashboard
 .\EventTriageCli.exe -f json -w 7d -o C:\Temp\triage.json
 # Every workstation in an AD group, one HTML table with a full report per PC

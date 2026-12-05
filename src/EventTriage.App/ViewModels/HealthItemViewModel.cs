@@ -10,7 +10,8 @@ public sealed class HealthItemViewModel(HealthCheck model)
     public string Name => Model.Name;
     public string Value => Model.Value;
     public bool IsUnknown => Model.Status is null;
-    public string Title => $"{Model.Name}: {Model.Value}";
+    public string Title => Model.Text;
+    public string Glyph => Glyphs.ForHealth(Model.Name);
     public string? Detail => string.IsNullOrWhiteSpace(Model.Detail) ? null : Model.Detail;
     public string? Fix => string.IsNullOrWhiteSpace(Model.Fix) ? null : Model.Fix;
 

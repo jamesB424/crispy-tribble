@@ -23,7 +23,9 @@ public partial class App : Application
         MainWindow = window;
         window.Show();
 
-        if (options.AutoScan)
+        if (options.Files.Count > 0)
+            _ = viewModel.OpenFilesAsync(options.Files); // "Open with EventTriage" on an .evtx file
+        else if (options.AutoScan)
             viewModel.ScanCommand.Execute(null);
     }
 

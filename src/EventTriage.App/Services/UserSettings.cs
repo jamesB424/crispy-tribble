@@ -9,6 +9,9 @@ public sealed class UserSettings
     /// <summary>Null until the user picks; the app then follows the Windows app theme.</summary>
     public bool? DarkMode { get; set; }
 
+    /// <summary>Remote computers scanned before, newest first (at most 10).</summary>
+    public List<string>? RecentComputers { get; set; }
+
     private static string FilePath => Path.Combine(AppPaths.SettingsDirectory, "settings.json");
 
     public static UserSettings Load()

@@ -23,10 +23,10 @@ public static class PlainSummary
         if (findings > 0) parts.Add(Plural(findings, "problem", "problems") + " with a suggested fix");
         if (health > 0) parts.Add(Plural(health, "health check", "health checks") + " to look at");
         if (issues > 0) parts.Add(Plural(issues, "other logged issue", "other logged issues"));
-        var window = r.Window.Label.ToLowerInvariant();
+        var phrase = r.Window.FromPhrase;
         if (parts.Count == 0)
-            return $"Nothing in the event logs from the {window} needs fixing.";
-        return $"From the {window}: {Join(parts)}.";
+            return $"Nothing in the event logs {phrase} needs fixing.";
+        return $"{char.ToUpperInvariant(phrase[0])}{phrase[1..]}: {Join(parts)}.";
     }
 
     /// <summary>

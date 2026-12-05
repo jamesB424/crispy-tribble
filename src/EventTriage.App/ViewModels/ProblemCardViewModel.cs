@@ -26,7 +26,7 @@ public sealed partial class ProblemCardViewModel : ObservableObject
     {
         Glyph = Glyphs.ForHealth(h.Name);
         Status = h.Status ?? StatusColor.Amber;
-        Title = $"{h.Name}: {h.Value}";
+        Title = h.Text;
         Detail = h.Detail;
         Fix = h.Fix;
         Kind = "Health";
@@ -43,6 +43,11 @@ public sealed partial class ProblemCardViewModel : ObservableObject
 
     /// <summary>The first sentence of the fix, so the card says what to do in one line.</summary>
     public string? ShortFix => FirstSentence(Fix);
+
+    /// <summary>Buttons that open the right Windows tool (or make a safe fix). Empty for saved logs.</summary>
+    public IReadOnlyList<FixAction> Actions { get; set; } = [];
+
+    public bool HasActions => Actions.Count > 0;
 
     public bool HasMore => !string.IsNullOrWhiteSpace(Detail) || (Fix is not null && Fix != ShortFix);
 

@@ -44,7 +44,7 @@ public class UiSmokeTests(ITestOutputHelper output)
                 var settings = new UserSettings { DarkMode = false };
                 ThemeManager.Apply(false);
                 var vm = new MainViewModel(new EventLogCollector(), ui, Path.Combine(Artifacts.Dir, "rules.json"),
-                    new StartupOptions(null, TimeWindow.OneDay, AutoScan: false), settings, ElevationService.IsElevated());
+                    new StartupOptions(null, TimeWindow.OneDay, AutoScan: false), settings, ElevationService.IsElevated(), new FakeUpdates());
                 var window = new MainWindow { DataContext = vm, Width = 1440, Height = 900, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
                 window.Show();
 
@@ -89,7 +89,13 @@ public class UiSmokeTests(ITestOutputHelper output)
         await Idle();
         Screenshot(window, "01-startup.png");
 
-        await vm.ScanCommand.ExecuteAsync(null);
+        // Loading state: grab the scanning panel part-way through.
+        var scan = vm.ScanCommand.ExecuteAsync(null);
+        await Task.Delay(400);
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        if (vm.IsBusy) Screenshot(window, "00-scanning.png");
+        log.Add($"Scanning steps so far: {string.Join(" | ", vm.ScanSteps)}");
+        await scan;
         await Idle();
         log.Add($"Scan: {vm.ProgressText} | {vm.StatusText} | error={vm.ErrorMessage} | logs={vm.LogWarning}");
         log.Add(vm.TopIssuesLine);
@@ -104,7 +110,19 @@ public class UiSmokeTests(ITestOutputHelper output)
         {
             card.ToggleCommand.Execute(null);
             if (!card.IsExpanded) throw new Exception("Clicking a problem card did not open it");
+            log.Add($"Fix buttons on '{card.Title}': {string.Join(", ", card.Actions.Select(a => a.Label))}");
+            if (card.Actions.Count == 0) throw new Exception("A problem card on this PC has no fix buttons");
+            var action = card.Actions.FirstOrDefault(a => a.Confirm is null) ?? card.Actions[0];
+            ui.ConfirmAnswer = false; // never actually change the CI runner
+            vm.RunFixCommand.Execute(action);
+            log.Add($"Fix '{action.Label}': launched={string.Join(";", ui.Launched)} | {vm.ProgressText}");
+            if (action.Confirm is null && ui.Launched.Count != 1) throw new Exception("Fix button did not launch its tool");
+            if (action.Confirm is not null && ui.Launched.Count != 0) throw new Exception("A fix that changes the PC ran without asking");
         }
+        log.Add($"Activity bars: {vm.ActivityBars.Count}, {vm.ActivityBars.Sum(b => b.Bucket.Events)} events, {vm.ActivityStartText} to {vm.ActivityEndText}");
+        if (vm.ActivityBars.Count != 24) throw new Exception("Expected 24 hourly activity bars for the last 24 hours");
+        log.Add($"Health tiles: {vm.Health.Count}; all clear: {vm.IsAllClear}");
+        if (vm.Health.Count == 0) throw new Exception("No health tiles on the Overview");
         await Idle();
         Screenshot(window, "02-scan-light.png");
 
@@ -138,7 +156,11 @@ public class UiSmokeTests(ITestOutputHelper output)
         await Idle();
         if (vm.SelectedTab != MainViewModel.EventsTab) throw new Exception("Clicking a category should open the Events tab");
         if (vm.Groups.SelectMany(g => g.Events).Any(e => e.Category != tile.Category)) throw new Exception("Category filter let other events through");
+        log.Add($"Filter bar: {vm.ActiveFilterText}");
+        if (vm.ActiveFilterText?.Contains(tile.Category) != true) throw new Exception("The Events tab doesn't say which filter is on");
+        Screenshot(window, "03b-chip-filter.png");
         vm.ClearFiltersCommand.Execute(null);
+        if (vm.ActiveFilterText is not null) throw new Exception("Show all left a filter on");
 
         // Known-harmless toggle.
         vm.ShowHarmless = true;
@@ -191,6 +213,50 @@ public class UiSmokeTests(ITestOutputHelper output)
         await Idle();
         log.Add($"1h rescan: {vm.StatusText}");
 
+        // Since last boot.
+        vm.SelectedWindow = TimeWindow.SinceBoot;
+        await vm.ScanCommand.ExecuteAsync(null);
+        await Idle();
+        log.Add($"Since boot: {vm.Result?.Window.Label} | {vm.ShortSummary}");
+        if (vm.Result?.Window.Label.StartsWith("Since last boot (") != true) throw new Exception("Since last boot did not resolve: " + vm.Result?.Window.Label);
+
+        // Custom range: the date pickers show, and the result covers those days.
+        vm.SelectedWindow = TimeWindow.Custom;
+        vm.CustomFrom = DateTime.Today.AddDays(-2);
+        vm.CustomTo = DateTime.Today;
+        await Idle();
+        if (!vm.IsCustomWindow) throw new Exception("Custom range didn't switch on the date pickers");
+        Screenshot(window, "05b-custom-range.png");
+        await vm.ScanCommand.ExecuteAsync(null);
+        await Idle();
+        log.Add($"Custom range: {vm.Result?.Window.Label} | {vm.ShortSummary}");
+        // The window is measured back from when the scan started, a moment before the result's timestamp.
+        if (vm.Result is null || vm.Result.Window.IsCustom ||
+            (vm.Result.Window.StartAt(vm.Result.CollectedAt) - DateTime.Today.AddDays(-2)).Duration() > TimeSpan.FromMinutes(1))
+            throw new Exception("Custom range scan used the wrong window: " + vm.Result?.Window.Label);
+        vm.SelectedWindow = TimeWindow.OneDay;
+
+        // Saved .evtx file, as a customer would send it.
+        var evtx = SavedLogs.Export("Application");
+        ui.OpenPaths.Enqueue([evtx]);
+        await vm.OpenFilesCommand.ExecuteAsync(null);
+        await Idle();
+        log.Add($"Saved log: {vm.Result?.Window.Label} | {vm.ShortSummary} | {vm.ErrorMessage}");
+        if (vm.Result?.Machine.IsFromFile != true) throw new Exception("Opening an .evtx file did not show it: " + vm.ErrorMessage);
+        if (vm.FileBannerText is null) throw new Exception("No banner saying this is a saved log");
+        if (vm.ProblemCards.Any(c => c.HasActions)) throw new Exception("Fix buttons shown for a saved log");
+        Screenshot(window, "07-saved-log.png");
+        vm.ScanThisComputerCommand.Execute(null);
+        while (vm.IsBusy) await Task.Delay(100);
+        await Idle();
+        if (vm.LoadedFiles.Count != 0) throw new Exception("Scanning this computer kept the saved-log banner");
+
+        // Update check (fake GitHub answer).
+        await vm.CheckForUpdatesCommand.ExecuteAsync(null);
+        await Idle();
+        log.Add($"Update check: {vm.UpdateText} {vm.UpdateUrl}");
+        if (vm.UpdateUrl is null) throw new Exception("Update check didn't offer the newer version");
+
         // Bad remote name shows the error banner instead of crashing.
         vm.ComputerName = "eventtriage-no-such-host";
         await vm.ScanCommand.ExecuteAsync(null);
@@ -220,6 +286,23 @@ public class UiSmokeTests(ITestOutputHelper output)
         fleet.SaveHtmlCommand.Execute(null);
         if (!File.Exists(Artifacts.PathFor("fleet.html"))) throw new Exception("Fleet HTML was not written: " + string.Join("; ", ui.Errors));
         fleetWindow.Close();
+
+        // Compare with another PC: this one again, plus a saved log of it.
+        vm.OpenCompareCommand.Execute(null);
+        var compare = ui.Compares.Single();
+        var compareWindow = new CompareWindow { DataContext = compare, Width = 1100, Height = 700, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+        compareWindow.Show();
+        ui.OpenPaths.Enqueue([SavedLogs.Export("System"), evtx]);
+        await compare.OpenFilesCommand.ExecuteAsync(null);
+        await Idle();
+        log.Add($"Compare: {compare.StatusText}");
+        foreach (var section in compare.Sections)
+            foreach (var r in section.Rows) log.Add($"  [{section.Name}] {r.Item}: {r.Left} | {r.Right}");
+        if (!compare.HasComparison) throw new Exception("Compare did not produce a comparison: " + compare.StatusText);
+        Screenshot(compareWindow, "08-compare.png");
+        compare.CopyCommand.Execute(null);
+        if (ui.Clipboard?.Contains(" vs ") != true) throw new Exception("Comparison was not copied");
+        compareWindow.Close();
     }
 
     private static async Task Idle()

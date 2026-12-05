@@ -9,4 +9,7 @@ public sealed record MachineInfo
     public TimeSpan? Uptime { get; init; }
     public DateTime? LastBoot { get; init; }
     public bool IsRemote { get; init; }
+
+    /// <summary>The scan read saved .evtx files rather than a live computer.</summary>
+    public bool IsFromFile { get; init; }
 }

@@ -20,7 +20,15 @@ public sealed record CollectionRequest
     /// <summary>Safety cap per log so a noisy machine can't exhaust memory. Newest events are kept.</summary>
     public int MaxEventsPerLog { get; init; } = 20_000;
 
-    public bool IsRemote => IsRemoteName(ComputerName);
+    /// <summary>
+    /// Saved event log files (.evtx) to read instead of the live logs. When set, <see cref="ComputerName"/> and
+    /// <see cref="Window"/> are ignored: every Critical/Error and rule event in the files is read.
+    /// </summary>
+    public IReadOnlyList<string> Files { get; init; } = [];
+
+    public bool IsFromFiles => Files.Count > 0;
+
+    public bool IsRemote => !IsFromFiles && IsRemoteName(ComputerName);
 
     /// <summary>Blank, ".", "localhost" and this machine's own name all mean the local computer.</summary>
     public static bool IsRemoteName(string? computerName)
