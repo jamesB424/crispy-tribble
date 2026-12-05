@@ -184,6 +184,8 @@ jobs:
           Copy-Item smoke-artifacts/02-scan-light.png docs/screenshots/main-light.png -Force
           Copy-Item smoke-artifacts/04-scan-dark.png docs/screenshots/main-dark.png -Force
           Copy-Item smoke-artifacts/06-fleet.png docs/screenshots/fleet.png -Force
+          Copy-Item smoke-artifacts/08-compare.png docs/screenshots/compare.png -Force
+          Copy-Item smoke-artifacts/07-saved-log.png docs/screenshots/saved-log.png -Force
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/screenshots

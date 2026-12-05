@@ -66,14 +66,24 @@ public sealed class PcComparison
                 fb.ContainsKey(t) ? "Yes" : "-", fb.TryGetValue(t, out var y) ? y.Severity : null))
             .OrderByDescending(r => r.Differs).ThenByDescending(r => Max(r.LeftStatus, r.RightStatus)).ThenBy(r => r.Item, StringComparer.OrdinalIgnoreCase));
 
-        // Health checks by name.
+        // Health checks by name. A saved log has none (they'd describe this PC), so don't list every check as a difference.
+        if (a.Health.Count == 0 || b.Health.Count == 0)
+        {
+            string Checked(TriageResult r) => r.Health.Count == 0
+                ? r.Machine.IsFromFile ? "Not checked (saved log)" : "Not checked"
+                : $"{r.Health.Count(h => h.Status is StatusColor.Red or StatusColor.Amber)} of {r.Health.Count} need attention";
+            rows.Add(new CompareRow(Overall, "Health checks", Checked(a), null, Checked(b), null));
+        }
+        else
+        {
         var ha = a.Health.GroupBy(h => h.Name).ToDictionary(g => g.Key, g => g.First());
         var hb = b.Health.GroupBy(h => h.Name).ToDictionary(g => g.Key, g => g.First());
         rows.AddRange(ha.Keys.Union(hb.Keys)
-            .Select(n => new CompareRow(Health, n,
+            .Select(n => new CompareRow(Health, n.TrimEnd(':'),
                 ha.TryGetValue(n, out var x) ? x.Value : "-", x?.Status,
                 hb.TryGetValue(n, out var y) ? y.Value : "-", y?.Status))
             .OrderByDescending(r => r.LeftStatus != r.RightStatus).ThenByDescending(r => Max(r.LeftStatus, r.RightStatus)).ThenBy(r => r.Item, StringComparer.OrdinalIgnoreCase));
+        }
 
         // Event areas by category, counts side by side.
         var ca = a.Categories.Where(c => c.Count > 0).ToDictionary(c => c.Category);

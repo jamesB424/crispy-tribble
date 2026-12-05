@@ -198,6 +198,19 @@ public class Round7Tests
     }
 
     [Fact]
+    public void Comparing_with_a_saved_log_doesnt_list_every_health_check()
+    {
+        var live = NewAnalyzer().Analyze([], Machine, TimeWindow.OneDay, Now, true, null,
+            [new HealthCheck("Free space C:", StatusColor.Green, "50% free"), new HealthCheck("Uptime", StatusColor.Amber, "40 days")]);
+        var file = NewAnalyzer().Analyze([], Machine with { ComputerName = "PC09", IsFromFile = true }, TimeWindow.OneDay, Now, true);
+        var c = new PcComparison(live, file);
+        Assert.DoesNotContain(c.Rows, r => r.Section == PcComparison.Health);
+        var row = c.Rows.Single(r => r.Item == "Health checks");
+        Assert.Equal("1 of 2 need attention", row.Left);
+        Assert.Equal("Not checked (saved log)", row.Right);
+    }
+
+    [Fact]
     public void Update_check_reads_github_and_compares_versions()
     {
         var info = UpdateCheck.ParseLatest("""{"tag_name":"v1.7.0","html_url":"https://github.com/x/y/releases/tag/v1.7.0","draft":false,"prerelease":false}""");
