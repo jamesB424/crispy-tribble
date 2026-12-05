@@ -42,7 +42,22 @@ public sealed class UiServices : IUiServices
         return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;
     }
 
-    public void ApplyTheme(bool dark) => ThemeManager.Apply(dark);
+    public void ApplyTheme(bool dark, bool highContrast = false) => ThemeManager.Apply(dark, highContrast);
+
+    public EventTriage.App.ViewModels.FlagRuleViewModel? AskFlagRule(EventTriage.App.ViewModels.FlagRuleViewModel proposal)
+    {
+        var window = new FlagRuleWindow { DataContext = proposal, Owner = Application.Current.MainWindow };
+        return window.ShowDialog() == true ? proposal : null;
+    }
+
+    public bool ShowSettings(EventTriage.App.ViewModels.SettingsViewModel viewModel) =>
+        new SettingsWindow { DataContext = viewModel, Owner = Application.Current.MainWindow }.ShowDialog() == true;
+
+    public string? PickOpenFile(string title, string filter)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = title, Filter = filter, CheckFileExists = true };
+        return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;
+    }
 
     public void ShowFleet(EventTriage.App.ViewModels.FleetViewModel viewModel) =>
         new FleetWindow { DataContext = viewModel, Owner = Application.Current.MainWindow }.Show();

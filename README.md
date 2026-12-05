@@ -36,6 +36,9 @@ once, click **Several PCs...**. To see what's different between two PCs, click *
 from a customer? Drag it onto the window or click **Open log file...**.
 
 Pick **Since last boot** or **Custom range...** in the time box to look at exactly the period you care about.
+Click a bar in the activity strip, or **What happened just before this?** on a crash, to see just those events.
+Select an event to **Search the web** for it, **Hide as harmless** or **Flag this...**. The gear button adds your
+company name and logo to reports and changes the text size (Ctrl+Plus / Ctrl+Minus).
 
 ## What it checks
 
@@ -46,7 +49,8 @@ Pick **Since last boot** or **Custom range...** in the time box to look at exact
 - **Network**: Wi-Fi drops, DHCP and DNS problems, broken domain trust.
 - **Security**: failed logons, lockouts, and security agents that keep crashing.
 - **Slow startups**: which app, driver or service is slowing the boot.
-- **Health**: low disk space, disk health, pending reboot, Windows updates, antivirus, uptime.
+- **Health**: low disk space, disk health, pending reboot, Windows updates, antivirus, uptime, BitLocker, battery
+  wear, Windows activation, firewall, devices with driver problems, TPM and Secure Boot.
 
 Known-harmless noise (like DCOM 10016) is hidden automatically.
 

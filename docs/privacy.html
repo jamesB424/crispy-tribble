@@ -33,7 +33,8 @@
 
   <h3>What it reads</h3>
   <p>EventTriage reads the Windows event logs, plus a few health details (free disk space, disk health, pending
-    reboot, last Windows update, antivirus status, uptime, graphics driver and crash dump information) on the
+    reboot, last Windows update, antivirus status, uptime, BitLocker, battery wear, Windows activation, firewall,
+    devices with driver problems, TPM and Secure Boot, graphics driver and crash dump information) on the
     computer it runs on. It only reads other computers when you type their names, give it a list, or pick an
     Active Directory group, and it uses your own Windows sign-in to do that.</p>
   <p>Some events it shows can include personal details that Windows itself logged, such as user names, computer
@@ -48,12 +49,20 @@
     request to GitHub's public API (<code>api.github.com</code>) for the version number of the latest release. That
     request sends nothing about you or your PCs beyond what any web request does (your IP address, and a user agent
     naming EventTriage).</p>
+  <p>When you click <strong>Search the web</strong> on an event, EventTriage opens a web search in your browser for
+    that event's source and ID only (for example <code>"Kernel-Power" event ID 41</code>). Nothing else from the
+    event, the computer or you goes into the search. Your browser and search engine's own privacy terms apply to
+    that page.</p>
 
   <h3>What it saves</h3>
-  <p>It saves your settings (dark mode and the list of computers you've scanned recently) and any baselines you
-    choose to save in
-    <code>%LOCALAPPDATA%\EventTriage</code> on your own PC. Reports, CSV, HTML and JSON files are saved only where
-    you choose, and the ticket summary goes only to your clipboard when you click Copy. What you do with them after
+  <p>It saves your settings (dark mode, text size, window position, your company name and logo path, saved
+    computer lists and the computers you've scanned recently), any baselines you choose to save, and a short scan
+    history per computer (just the date, the red/amber/green status and how many problems were found, so the app can
+    show whether a PC is getting better or worse) in
+    <code>%LOCALAPPDATA%\EventTriage</code> on your own PC. If you use <strong>Hide as harmless</strong> or
+    <strong>Flag this</strong>, the event's source and ID are added to <code>rules.json</code> next to the app. Reports, CSV, HTML and JSON files are saved only where
+    you choose, as is the zip from <strong>Save this PC's logs</strong> (the event logs for the time window and the
+    report), and the ticket summary goes only to your clipboard when you click Copy. What you do with them after
     that is up to you. Delete that folder to remove everything EventTriage has saved.</p>
 
   <h2>This website</h2>

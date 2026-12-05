@@ -26,12 +26,16 @@ testing. For the short version, see the [README](../README.md).
   logs"; click one to see only those events (the Events tab says which filter is on, with **Show all** to clear it).
   While a scan runs, the Overview lists each step as it finishes. With nothing to fix it says so in a green panel.
   An **activity strip** shows when things happened: a bar per hour (or per day for longer windows), red or amber
-  when a flagged event is in it, with dots for crashes, boots and installed updates; hover a bar for the detail.
+  when a flagged event is in it, with dots for crashes, boots and installed updates; hover a bar for the detail, and
+  click it to see just that hour's (or day's) events on the Events tab.
   Every health check has a small tile underneath, worst first. **Events** has the grouped list and the full message and XML, and
   **Timeline and more** has the timeline, app crashes, graphics and crash dump panels. The HTML report follows the
   same order.
 - **Health checks** alongside the events: free space per drive, disk health (Storage/SMART), pending reboot, last
-  Windows update, antivirus (Defender or a third-party product via Security Center) and uptime. Checks that need
+  Windows update, antivirus (Defender or a third-party product via Security Center), uptime, BitLocker on the
+  Windows drive, battery wear (laptops only), Windows activation, firewall (Windows Firewall per profile, or a
+  third-party firewall registered with Security Center), devices with driver problems in Device Manager, and TPM and
+  Secure Boot. Checks that need
   attention get a card with the fix, every check has a tile on the Overview, there's a `Health:` block in the ticket
   summary, and they're part of the overall red/amber/green.
 - **One-click fixes**: problem cards have buttons that open the right Windows tool: Disk Cleanup and Storage
@@ -40,6 +44,39 @@ testing. For the short version, see the [README](../README.md).
   When Defender's real-time protection is off, **Turn protection on** switches it back on after asking (Windows
   asks for admin rights; Tamper Protection or a policy can still refuse). For a remote PC the buttons open Computer
   Management and Event Viewer pointed at that PC. Saved logs get no buttons.
+- **What happened just before this?** Open a problem card that has a time (a restart, a blue screen, a crash) and
+  click **What happened just before this?**, click **Before this** next to a crash or restart on the timeline, or
+  **Before this** on any event: the Events tab then shows every event from the 10 minutes before it (and the minute
+  after, for events logged as the PC came back up). The filter bar says so, and **Show all** clears it.
+
+  ![The 10 minutes before an app crash](screenshots/before-this.png)
+- **Hide or flag unknown errors from the app**: select an event and click **Hide as harmless** to add its source
+  and event ID to the known-harmless list, or **Flag this...** to add a rule (pick the area, how serious, a short
+  name and optionally what it means and what to do). EventTriage writes the entry into `rules.json` (keeping your
+  comments and a `rules.json.bak` of the old file) and scans the same PC or file again so you see the change.
+- **Search the web**: opens a web search for the event's source and ID, such as `"Kernel-Power" event ID 41`.
+  Only those two go into the search, never the message, computer or user names.
+- **Save this PC's logs**: **Save / Export > Save this PC's logs (.zip)...** saves the System, Application and
+  Security logs for the scan's time window as `.evtx` files (with their message text, so they open on any PC), plus
+  the HTML report and ticket summary, in one zip to keep with the ticket or send to a vendor. Security needs
+  administrator rights; without them it's left out and `notes.txt` in the zip says so. Live scans of this PC only.
+- **History per PC**: every live scan adds a line to `%LOCALAPPDATA%\EventTriage\history\COMPUTER.jsonl` (date,
+  status colour and counts only). From the second scan on, the Overview shows a dot per scan and whether the PC is
+  better, worse or about the same as the last few scans.
+- **Your branding**: click the gear (Settings) and add your company name and logo (png, jpg, gif, bmp or svg up to
+  1 MB). They go at the top of HTML reports and the several-PCs table, with "Prepared by ..." in the footer. From the
+  command line use `--brand-name` and `--brand-logo`.
+- **Ticket formats**: **Save / Export** has **Copy as plain text**, **Copy as Markdown** (headings and bullets for
+  Teams, Halo, GitHub and other tools that format text) and **Copy short version** (the verdict and the problems in
+  a few lines). Settings picks which one the big **Copy for ticket** button uses. The CLI has `-f md` and `-f short`.
+- **Reading and accessibility**: Ctrl+Plus, Ctrl+Minus and Ctrl+0 change the text size (80% to 200%; also in
+  Settings). **High contrast colours** in Settings uses strong solid colours, and EventTriage switches to them by
+  itself when a Windows contrast theme is on, taking that theme's colours. Icon-only buttons, the search box and the
+  activity bars have names for screen readers.
+
+  ![Settings](screenshots/settings.png)
+- **Remembers where you left off**: the window opens at the same size and place, on the same tab, with the same time
+  window (unless `--window` is given on the command line).
 - **Saved log files**: click **Open log file...**, drag an `.evtx` file onto the window, or open one with
   `EventTriage.exe path\to\System.evtx`, to triage logs a customer saved from Event Viewer ("Save All Events
   As..."). Every Critical/Error and rule event in the file is read, whatever its age; the window covers the oldest
@@ -87,7 +124,9 @@ testing. For the short version, see the [README](../README.md).
 - **Several PCs at once**: click **Several PCs...** (or use the CLI's `--computers`, `--computers-file` or
   `--ad-group`) to scan a list of computers or an AD group four at a time and get one red/amber/green table, worst
   first, with the headline finding for each. Double-click a computer to open its full results. A PC that can't be
-  reached shows as "Failed" without stopping the rest. Save the table as HTML or CSV.
+  reached shows as "Failed" without stopping the rest. Save the table as HTML or CSV. Name a list of computers and
+  click **Save list** to pick it again next time from **Saved lists**. Above the table, filter by name or headline,
+  show only red, amber or failed PCs, and sort by worst first, name, longest uptime or most findings.
 - **Graphics diagnostics**: the display adapter, driver version and date (amber if over a year old, red if Device
   Manager reports a problem such as code 43), live kernel dumps in `C:\Windows\LiveKernelReports` (GPU timeouts and
   black screens Windows recovered from without a blue screen), and a scan of AMD and NVIDIA's own log folders
@@ -188,14 +227,17 @@ The app scans the local machine for the last 24 hours on startup unless `--no-sc
 from an RMM script, a scheduled task, or PowerShell when you can't (or don't want to) remote in.
 
 ```
-EventTriageCli.exe [-c NAME] [-w 1h|24h|boot|7d|30d] [--from DATE] [--to DATE] [-f text|json|csv|html] [-o PATH] [-r rules.json]
-                   [--baseline PATH] [--save-baseline PATH] [--no-health] [--all-events] [--exit-zero] [-q]
+EventTriageCli.exe [-c NAME] [-w 1h|24h|boot|7d|30d] [--from DATE] [--to DATE] [-f text|md|short|json|csv|html] [-o PATH]
+                   [-r rules.json] [--baseline PATH] [--save-baseline PATH] [--no-health] [--all-events] [--exit-zero] [-q]
+                   [--brand-name NAME] [--brand-logo PATH]
 EventTriageCli.exe --computers A,B,C | --computers-file PATH | --ad-group NAME
                    [--parallel N] [--reports-dir DIR] [-w ...] [-f text|json|csv|html] [-o PATH]
 EventTriageCli.exe --file System.evtx [--file Application.evtx] [-f ...] [-o PATH]
 ```
 
 - Default output is the same plain-text ticket summary as "Copy summary for ticket", on standard output.
+  `-f md` gives the Markdown version and `-f short` a few lines.
+- `--brand-name "Contoso IT" --brand-logo logo.png` puts your name and logo on HTML reports and the HTML table.
 - `-f json` gives machine-readable results (`overall`, `categories` with issues and counts, `logs`, flagged
   `events`; `--all-events` includes every event). `schemaVersion` is bumped only on breaking changes.
 - Progress and warnings go to standard error, so standard output stays clean. `-q` silences them.
@@ -292,6 +334,12 @@ unsigned as before. Delete the `.base64.txt` file once the secret is saved.
 | Last Windows update | over 35 days | over 60 days | `Win32_QuickFixEngineering` |
 | Antivirus | signatures over 3 days old | over 7 days, or no active antivirus | `MSFT_MpComputerStatus`, `SecurityCenter2` |
 | Uptime | over 30 days | over 90 days | |
+| BitLocker | Windows drive not encrypted, or protection suspended | | `Win32_EncryptableVolume` (admin) |
+| Battery health (laptops) | under 80% of design capacity | under 60% | `BatteryStaticData`, `BatteryFullChargedCapacity` |
+| Windows activation | grace period | not activated | `SoftwareLicensingProduct` |
+| Firewall | off for some profiles | off for all profiles (and no other firewall) | `MSFT_NetFirewallProfile`, `SecurityCenter2` |
+| Device drivers | any device with a Device Manager problem code (disabled devices left out) | | `Win32_PnPEntity` |
+| TPM / Secure Boot | no TPM, TPM not ready, or Secure Boot off | | `Win32_Tpm` (admin), registry |
 
 | Blue screens | | any crash dump in the time window | `C:\Windows\Minidump\*.dmp`, `MEMORY.DMP` (admin; `\\NAME\ADMIN$` for remote) |
 | Stability index | under 6 | under 3 | `Win32_ReliabilityStabilityMetrics` (Reliability Monitor) |

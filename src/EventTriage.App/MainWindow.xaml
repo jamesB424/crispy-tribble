@@ -129,9 +129,19 @@
         <KeyBinding Key="F5" Command="{Binding ScanCommand}"/>
         <KeyBinding Key="Escape" Command="{Binding ScanCancelCommand}"/>
         <KeyBinding Key="C" Modifiers="Ctrl+Shift" Command="{Binding CopySummaryCommand}"/>
+        <KeyBinding Key="OemPlus" Modifiers="Ctrl" Command="{Binding ZoomInCommand}"/>
+        <KeyBinding Key="Add" Modifiers="Ctrl" Command="{Binding ZoomInCommand}"/>
+        <KeyBinding Key="OemMinus" Modifiers="Ctrl" Command="{Binding ZoomOutCommand}"/>
+        <KeyBinding Key="Subtract" Modifiers="Ctrl" Command="{Binding ZoomOutCommand}"/>
+        <KeyBinding Key="D0" Modifiers="Ctrl" Command="{Binding ZoomResetCommand}"/>
+        <KeyBinding Key="NumPad0" Modifiers="Ctrl" Command="{Binding ZoomResetCommand}"/>
     </Window.InputBindings>
 
     <Grid>
+        <!-- Text size: the whole layout scales (Ctrl+Plus / Ctrl+Minus / Ctrl+0, or Settings) -->
+        <Grid.LayoutTransform>
+            <ScaleTransform ScaleX="{Binding Zoom}" ScaleY="{Binding Zoom}"/>
+        </Grid.LayoutTransform>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>  <!-- toolbar -->
             <RowDefinition Height="Auto"/>  <!-- progress -->
@@ -144,11 +154,12 @@
         <!-- Toolbar -->
         <Border Grid.Row="0" Background="{DynamicResource Bg.Panel}" BorderBrush="{DynamicResource Border.Default}" BorderThickness="0,0,0,1" Padding="12,8">
             <DockPanel LastChildFill="False">
-                <TextBlock DockPanel.Dock="Left" Text="EventTriage" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,20,0"/>
+                <TextBlock DockPanel.Dock="Left" Text="EventTriage" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
 
-                <Grid DockPanel.Dock="Left" Width="170" VerticalAlignment="Center"
+                <Grid DockPanel.Dock="Left" Width="160" VerticalAlignment="Center"
                       ToolTip="Leave blank for this computer, or enter a domain computer name to query it remotely (needs admin rights there and the Remote Event Log Management firewall rules).">
                     <TextBox x:Name="ComputerBox" Text="{Binding ComputerName, UpdateSourceTrigger=PropertyChanged}" Padding="4,3,26,3"
+                             AutomationProperties.Name="Computer (blank for this computer)"
                              IsEnabled="{Binding IsBusy, Converter={x:Static conv:InverseBoolConverter.Instance}}">
                         <TextBox.InputBindings>
                             <KeyBinding Key="Enter" Command="{Binding ScanCommand}"/>
@@ -160,6 +171,7 @@
                     <!-- Recent computers -->
                     <Button x:Name="RecentButton" HorizontalAlignment="Right" Width="24" Padding="0" Margin="0,1,1,1" BorderThickness="0"
                             Background="Transparent" Click="OnRecentClick" ToolTip="Recent computers (Alt+Down)"
+                            AutomationProperties.Name="Recent computers"
                             IsEnabled="{Binding IsBusy, Converter={x:Static conv:InverseBoolConverter.Instance}}">
                         <Path Data="M 0 0 L 4 4 L 8 0 Z" Fill="{DynamicResource Fg.Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         <Button.ContextMenu>
@@ -168,17 +180,18 @@
                     </Button>
                 </Grid>
 
-                <ComboBox x:Name="WindowBox" DockPanel.Dock="Left" Width="150" VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="How far back to look"
+                <ComboBox x:Name="WindowBox" DockPanel.Dock="Left" Width="140" VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="How far back to look"
+                          AutomationProperties.Name="How far back to look"
                           ItemsSource="{Binding TimeWindows}" SelectedItem="{Binding SelectedWindow}" DisplayMemberPath="Label"
                           IsEnabled="{Binding IsBusy, Converter={x:Static conv:InverseBoolConverter.Instance}}"/>
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0"
                             Visibility="{Binding IsCustomWindow, Converter={StaticResource BoolToVisibility}}">
-                    <DatePicker Width="120" SelectedDate="{Binding CustomFrom}" ToolTip="From (start of this day)"/>
+                    <DatePicker Width="120" SelectedDate="{Binding CustomFrom}" ToolTip="From (start of this day)" AutomationProperties.Name="From date"/>
                     <TextBlock Text="to" Margin="6,0" VerticalAlignment="Center" Foreground="{DynamicResource Fg.Muted}"/>
-                    <DatePicker Width="120" SelectedDate="{Binding CustomTo}" ToolTip="To (end of this day)"/>
+                    <DatePicker Width="120" SelectedDate="{Binding CustomTo}" ToolTip="To (end of this day)" AutomationProperties.Name="To date"/>
                 </StackPanel>
 
-                <Button DockPanel.Dock="Left" Style="{StaticResource AccentButton}" Content="_Scan" Margin="12,0,0,0" MinWidth="80"
+                <Button DockPanel.Dock="Left" Style="{StaticResource AccentButton}" Content="_Scan" Margin="10,0,0,0" MinWidth="72"
                         Command="{Binding ScanCommand}" ToolTip="Collect events now (F5)"
                         Visibility="{Binding IsBusy, Converter={x:Static conv:InverseBoolToVisibilityConverter.Instance}}"/>
                 <Button DockPanel.Dock="Left" Content="Cancel" Margin="12,0,0,0" MinWidth="80"
@@ -191,16 +204,29 @@
                         Command="{Binding OpenFilesCommand}"
                         ToolTip="Read a saved .evtx file someone sent you (or drag it onto this window)"/>
 
-                <Button x:Name="ExportButton" DockPanel.Dock="Right" Margin="6,0,0,0" Click="OnDropDownClick" ToolTip="Copy for a ticket, export a report or save a baseline">
+                <Button x:Name="SettingsButton" DockPanel.Dock="Right" Margin="6,0,0,0" Padding="8,4" Command="{Binding OpenSettingsCommand}"
+                        ToolTip="Settings: your logo on reports, text size, contrast, ticket format" AutomationProperties.Name="Settings">
+                    <TextBlock Text="{x:Static vm:Glyphs.Service}" FontFamily="{StaticResource IconFont}" FontSize="15" VerticalAlignment="Center"/>
+                </Button>
+                <Button x:Name="ExportButton" DockPanel.Dock="Right" Margin="6,0,0,0" Click="OnDropDownClick" ToolTip="Copy for a ticket, export a report or save a baseline"
+                        AutomationProperties.Name="Save or export">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="Save / Export"/>
                         <Path Data="M 0 0 L 4 4 L 8 0 Z" Fill="{DynamicResource Fg.Muted}" VerticalAlignment="Center" Margin="8,1,0,0"/>
                     </StackPanel>
                     <Button.ContextMenu>
                         <ContextMenu>
-                            <MenuItem Header="Copy for ticket" Command="{Binding CopySummaryCommand}" InputGestureText="Ctrl+Shift+C"/>
+                            <MenuItem Header="{Binding CopyTicketText}" Command="{Binding CopySummaryCommand}" InputGestureText="Ctrl+Shift+C"/>
+                            <MenuItem Header="Copy as plain text" Command="{Binding CopyFormatCommand}" CommandParameter="Plain"/>
+                            <MenuItem Header="Copy as Markdown" Command="{Binding CopyFormatCommand}" CommandParameter="Markdown"
+                                      ToolTip="Headings and bullets for Teams, Halo, GitHub and other tools that format text"/>
+                            <MenuItem Header="Copy short version" Command="{Binding CopyFormatCommand}" CommandParameter="Short"
+                                      ToolTip="A few lines: the computer, the verdict and the problems"/>
+                            <Separator/>
                             <MenuItem Header="HTML report..." Command="{Binding ExportHtmlCommand}"/>
                             <MenuItem Header="CSV of every event..." Command="{Binding ExportCsvCommand}"/>
+                            <MenuItem Header="Save this PC's logs (.zip)..." Command="{Binding SaveLogsCommand}"
+                                      ToolTip="System, Application and Security logs for this time window, with the HTML report, in one zip to keep or send"/>
                             <Separator/>
                             <MenuItem Header="Save baseline" Command="{Binding SaveBaselineCommand}"
                                       ToolTip="Remember this scan for this computer (e.g. right after a fix). Later scans show what happened since."/>
@@ -347,11 +373,43 @@
                             <TextBlock Text="{Binding StatusGlyph}" FontFamily="{StaticResource IconFont}" FontSize="30" Foreground="White"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Copy for ticket" VerticalAlignment="Center"
-                                Command="{Binding CopySummaryCommand}" ToolTip="Copy a plain-text summary for the ticket (Ctrl+Shift+C)"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="{Binding CopyTicketText}" VerticalAlignment="Center"
+                                Command="{Binding CopySummaryCommand}" ToolTip="Copy a summary for the ticket (Ctrl+Shift+C). More formats under Save / Export."/>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="{Binding Headline}" FontSize="28" FontWeight="SemiBold"/>
                             <TextBlock Text="{Binding ShortSummary}" FontSize="14" Foreground="{DynamicResource Fg.Muted}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                            <!-- History of this PC: one dot per scan, oldest first, and the trend -->
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Visibility="{Binding HasHistory, Converter={StaticResource BoolToVisibility}}"
+                                        AutomationProperties.Name="{Binding TrendText, TargetNullValue=''}">
+                                <TextBlock Text="History" Foreground="{DynamicResource Fg.Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ItemsControl ItemsSource="{Binding HistoryDots}" VerticalAlignment="Center" Focusable="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type vm:HistoryDotViewModel}">
+                                            <Ellipse Width="10" Height="10" Margin="0,0,4,0" Style="{StaticResource StatusDot}" ToolTip="{Binding ToolTipText}"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding TrendText}" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource Fg.Muted}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Trend}" Value="Worse">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Status.Red}"/>
+                                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Trend}" Value="Better">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Status.Green}"/>
+                                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
                         </StackPanel>
                     </DockPanel>
                 </Border>
@@ -427,6 +485,10 @@
                                                        Visibility="{Binding Fix, Converter={StaticResource NullToVisibility}}">
                                                 <Run Text="What to do:" FontWeight="SemiBold"/> <Run Text="{Binding Fix, Mode=OneWay}"/>
                                             </TextBlock>
+                                            <Button Style="{StaticResource LinkButton}" Content="What happened just before this?" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                                    Command="{Binding DataContext.ShowBeforeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" ToolTip="Show the events from the 10 minutes before it"
+                                                    Visibility="{Binding HasTime, Converter={StaticResource BoolToVisibility}}"/>
                                         </StackPanel>
                                         <!-- One-click: open the right Windows tool -->
                                         <ItemsControl ItemsSource="{Binding Actions}" Margin="0,8,0,0" Focusable="False"
@@ -468,7 +530,7 @@
                                 <Ellipse Width="7" Height="7" Fill="{DynamicResource Status.Green}" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                 <TextBlock Text="Update"/>
                             </StackPanel>
-                            <TextBlock Text="Activity" Style="{StaticResource SectionLabel}" Margin="0"/>
+                            <TextBlock Text="Activity (click a bar to see its events)" Style="{StaticResource SectionLabel}" Margin="0"/>
                         </DockPanel>
                         <ItemsControl ItemsSource="{Binding ActivityBars}" Height="64">
                             <ItemsControl.ItemsPanel>
@@ -476,7 +538,24 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:ActivityBarViewModel}">
-                                    <Grid Background="Transparent" ToolTip="{Binding ToolTipText}" Margin="1,0">
+                                    <Button Margin="1,0" Padding="0" Cursor="Hand" ToolTip="{Binding ToolTipText}" AutomationProperties.Name="{Binding ToolTipText}"
+                                            Command="{Binding DataContext.FilterToBarCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd" Background="Transparent" CornerRadius="3">
+                                                    <ContentPresenter/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Bg.ControlHover}"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Bg.ControlHover}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    <Grid Background="Transparent">
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="14"/>
                                             <RowDefinition Height="*"/>
@@ -507,6 +586,7 @@
                                         </Border>
                                         <Border Grid.Row="2" Background="{DynamicResource Border.Default}" Margin="-1,0"/>
                                     </Grid>
+                                    </Button>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -613,8 +693,14 @@
                     </Expander.Header>
                     <ItemsControl ItemsSource="{Binding TimelineLines}" Margin="20,4,0,0">
                         <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" FontFamily="Consolas" Margin="0,1" Foreground="{DynamicResource Fg.Primary}"/>
+                            <DataTemplate DataType="{x:Type vm:TimelineRowViewModel}">
+                                <DockPanel Margin="0,1">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Before this" FontSize="12" Margin="12,0,0,0"
+                                            Command="{Binding DataContext.ShowBeforeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                            ToolTip="Show the events from the 10 minutes before this"
+                                            Visibility="{Binding CanLookBack, Converter={StaticResource BoolToVisibility}}"/>
+                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="12" FontFamily="Consolas" Foreground="{DynamicResource Fg.Primary}"/>
+                                </DockPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
@@ -697,7 +783,8 @@
                         </DockPanel>
                     </Border>
                     <Grid DockPanel.Dock="Top" Margin="10,0,10,8">
-                            <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Stretch">
+                            <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Stretch"
+                                     AutomationProperties.Name="Search events">
                                 <TextBox.InputBindings>
                                     <KeyBinding Key="Escape" Command="{Binding ClearFiltersCommand}"/>
                                 </TextBox.InputBindings>
@@ -851,6 +938,22 @@
                                 <Run Text=" · "/><Run Text="{Binding Computer, Mode=OneWay}"/>
                             </TextBlock>
                             <TextBlock Text="{Binding Provider}" Foreground="{DynamicResource Fg.Muted}" FontSize="11" Margin="0,2,0,0"/>
+                            <WrapPanel x:Name="EventActions" Margin="0,8,0,0">
+                                <Button Content="Search the web" Padding="10,3" Margin="0,0,6,4" FontSize="12"
+                                        Command="{Binding DataContext.SearchOnlineCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                        ToolTip="Opens a web search for the source and event ID only. Nothing else from this PC is sent."/>
+                                <Button Content="Hide as harmless" Padding="10,3" Margin="0,0,6,4" FontSize="12"
+                                        Command="{Binding DataContext.HideAsHarmlessCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                        ToolTip="Add this source and event ID to the known-harmless list in rules.json"
+                                        Visibility="{Binding IsIgnored, Converter={x:Static conv:InverseBoolToVisibilityConverter.Instance}}"/>
+                                <Button Content="Flag this..." Padding="10,3" Margin="0,0,6,4" FontSize="12"
+                                        Command="{Binding DataContext.FlagEventCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                        ToolTip="Add a rule to rules.json so this source and event ID is flagged as a known problem"
+                                        Visibility="{Binding IsFlagged, Converter={x:Static conv:InverseBoolToVisibilityConverter.Instance}}"/>
+                                <Button Content="Before this" Padding="10,3" Margin="0,0,6,4" FontSize="12"
+                                        Command="{Binding DataContext.ShowBeforeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding Time}"
+                                        ToolTip="Show every event from the 10 minutes before this one"/>
+                            </WrapPanel>
                         </StackPanel>
 
                         <Border Grid.Row="1" Style="{StaticResource FlagPanel}" Visibility="{Binding IsFlagged, Converter={StaticResource BoolToVisibility}}">
@@ -883,7 +986,7 @@
                         </Border>
 
                         <DockPanel Grid.Row="2">
-                            <Button x:Name="CopyMessageButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Copy"
+                            <Button x:Name="CopyMessageButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Copy" AutomationProperties.Name="Copy message"
                                     Command="{Binding DataContext.CopyTextCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding Message}"/>
                             <TextBlock Text="Message" Style="{StaticResource SectionLabel}"/>
@@ -891,7 +994,7 @@
                         <TextBox Grid.Row="3" Style="{StaticResource ReadOnlyText}" Text="{Binding Message, Mode=OneWay}"/>
 
                         <DockPanel Grid.Row="5">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Copy"
+                            <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Copy" AutomationProperties.Name="Copy XML"
                                     Command="{Binding DataContext.CopyTextCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding PrettyXml}"/>
                             <TextBlock Text="XML" Style="{StaticResource SectionLabel}"/>

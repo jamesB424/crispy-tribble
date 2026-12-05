@@ -109,7 +109,18 @@ internal sealed class FakeUi : IUiServices
     public void OpenWithShell(string path) => Opened.Add(path);
     public bool SetClipboardText(string text) { Clipboard = text; return true; }
     public string? PickSaveFile(string title, string filter, string defaultFileName) => SavePaths.Count > 0 ? SavePaths.Dequeue() : null;
-    public void ApplyTheme(bool dark) => ThemeManager.Apply(dark);
+    public void ApplyTheme(bool dark, bool highContrast = false) => ThemeManager.Apply(dark, highContrast);
+
+    /// <summary>The flag dialog's answer: edit the proposal, or null to cancel.</summary>
+    public Func<EventTriage.App.ViewModels.FlagRuleViewModel, EventTriage.App.ViewModels.FlagRuleViewModel?> FlagAnswer { get; set; } = p => p;
+    public EventTriage.App.ViewModels.FlagRuleViewModel? AskFlagRule(EventTriage.App.ViewModels.FlagRuleViewModel proposal) => FlagAnswer(proposal);
+
+    /// <summary>The settings dialog: change the view model, then return true to save.</summary>
+    public Func<EventTriage.App.ViewModels.SettingsViewModel, bool> SettingsAnswer { get; set; } = _ => false;
+    public bool ShowSettings(EventTriage.App.ViewModels.SettingsViewModel viewModel) => SettingsAnswer(viewModel);
+
+    public Queue<string> OpenFilePaths { get; } = new();
+    public string? PickOpenFile(string title, string filter) => OpenFilePaths.Count > 0 ? OpenFilePaths.Dequeue() : null;
     public List<EventTriage.App.ViewModels.FleetViewModel> Fleets { get; } = [];
     public void ShowFleet(EventTriage.App.ViewModels.FleetViewModel viewModel) => Fleets.Add(viewModel);
     public List<EventTriage.App.ViewModels.CompareViewModel> Compares { get; } = [];

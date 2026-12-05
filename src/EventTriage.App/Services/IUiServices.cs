@@ -13,7 +13,16 @@ public interface IUiServices
     /// <summary>Shows a Save As dialog. Returns the chosen path, or null if cancelled.</summary>
     string? PickSaveFile(string title, string filter, string defaultFileName);
 
-    void ApplyTheme(bool dark);
+    void ApplyTheme(bool dark, bool highContrast = false);
+
+    /// <summary>Asks for the category, severity and title of a new rule. Null if cancelled.</summary>
+    EventTriage.App.ViewModels.FlagRuleViewModel? AskFlagRule(EventTriage.App.ViewModels.FlagRuleViewModel proposal);
+
+    /// <summary>Shows the settings dialog (modal). True if the user saved.</summary>
+    bool ShowSettings(EventTriage.App.ViewModels.SettingsViewModel viewModel);
+
+    /// <summary>Shows an Open dialog for one file. Returns null if cancelled.</summary>
+    string? PickOpenFile(string title, string filter);
 
     /// <summary>Opens the multi-PC scan window (not modal).</summary>
     void ShowFleet(EventTriage.App.ViewModels.FleetViewModel viewModel);

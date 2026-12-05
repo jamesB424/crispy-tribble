@@ -13,6 +13,35 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         SourceInitialized += (_, _) => ThemeManager.ApplyTitleBar(this, ThemeManager.IsDark);
+        // The view model arrives before Show, so the saved position applies before the window appears.
+        DataContextChanged += (_, _) => { if (!IsLoaded) RestorePlacement(); };
+        Closing += (_, _) => SavePlacement();
+    }
+
+    /// <summary>Opens where it was last time, if that spot is still on a screen.</summary>
+    private void RestorePlacement()
+    {
+        if (ViewModel?.SavedPlacement is not { } p) return;
+        var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        var width = Math.Max(MinWidth, Math.Min(p.Width, screen.Width));
+        var height = Math.Max(MinHeight, Math.Min(p.Height, screen.Height));
+        // At least the title bar's top-left area must be visible, or we fall back to centred.
+        if (!screen.IntersectsWith(new Rect(p.Left, p.Top, Math.Min(width, 200), 40))) return;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = p.Left;
+        Top = p.Top;
+        Width = width;
+        Height = height;
+        if (p.Maximized) WindowState = WindowState.Maximized;
+    }
+
+    private void SavePlacement()
+    {
+        if (ViewModel is not { } vm) return;
+        var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
+        if (bounds.IsEmpty || double.IsInfinity(bounds.Width)) return;
+        vm.SavePlacement(bounds.Left, bounds.Top, bounds.Width, bounds.Height, WindowState == WindowState.Maximized);
     }
 
     private MainViewModel? ViewModel => DataContext as MainViewModel;

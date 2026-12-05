@@ -11,11 +11,15 @@ public sealed record StartupOptions(string? ComputerName, TimeWindow Window, boo
     /// <summary>.evtx files passed on the command line (or by double-clicking one with "Open with EventTriage").</summary>
     public IReadOnlyList<string> Files { get; init; } = [];
 
+    /// <summary>True when --window was given, so it wins over the window remembered from last time.</summary>
+    public bool WindowGiven { get; init; }
+
     public static StartupOptions Parse(IReadOnlyList<string> args)
     {
         string? computer = null;
         var window = TimeWindow.OneDay;
         var autoScan = true;
+        var windowGiven = false;
         var files = new List<string>();
 
         for (var i = 0; i < args.Count; i++)
@@ -28,7 +32,9 @@ public sealed record StartupOptions(string? ComputerName, TimeWindow Window, boo
                     computer = Next();
                     break;
                 case "--window" or "-w":
-                    window = WindowFromCode(Next()) ?? window;
+                    var w = WindowFromCode(Next());
+                    windowGiven |= w is not null;
+                    window = w ?? window;
                     break;
                 case "--no-scan":
                     autoScan = false;
@@ -38,7 +44,7 @@ public sealed record StartupOptions(string? ComputerName, TimeWindow Window, boo
                     break;
             }
         }
-        return new StartupOptions(computer, window, autoScan) { Files = files };
+        return new StartupOptions(computer, window, autoScan) { Files = files, WindowGiven = windowGiven };
     }
 
     public static TimeWindow? WindowFromCode(string? code) => code?.ToLowerInvariant() switch
