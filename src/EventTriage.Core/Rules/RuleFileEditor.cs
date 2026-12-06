@@ -48,7 +48,7 @@ public static class RuleFileEditor
     /// <summary>Reads the file, adds the entry, validates and writes it back (keeping a .bak of the old file).</summary>
     public static void AddToFile(string path, Func<string, string> edit)
     {
-        var before = File.Exists(path) ? File.ReadAllText(path) : RuleSetLoader.LoadDefaultJson();
+        var before = File.Exists(path) ? File.ReadAllText(path) : RuleSetLoader.StarterJson;
         var after = edit(before);
         if (File.Exists(path)) File.Copy(path, path + ".bak", overwrite: true);
         else Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);

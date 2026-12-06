@@ -13,8 +13,4 @@
     <ProjectReference Include="..\EventTriage.Collection\EventTriage.Collection.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <None Include="..\EventTriage.Core\Rules\default-rules.json" Link="rules.json"
-          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-  </ItemGroup>
 </Project>

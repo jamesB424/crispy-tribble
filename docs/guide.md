@@ -183,7 +183,7 @@ Or open `EventTriage.sln` in Visual Studio, set **EventTriage.App** as the start
 
 ### Download a release
 
-The repository's **Releases** page has ready-made zips: the self-contained exes plus `rules.json`, and the small
+The repository's **Releases** page has ready-made zips: the self-contained exes (rules built in), and the small
 runtime-dependent versions. To make a new release, either push a version tag
 (`git tag v1.1.0 && git push origin v1.1.0`) or open **Actions > release > Run workflow** and type the version. The
 workflow builds, runs the unit tests, stamps the version into the exes and publishes the release.
@@ -196,10 +196,9 @@ dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-singlefile
 
 Output: `src/EventTriage.App/bin/Release/publish/win-x64/`
 
-- `EventTriage.exe` (self-contained, about 70 MB, no .NET install needed)
-- `rules.json` (kept outside the exe so you can edit it)
+- `EventTriage.exe` (self-contained, about 70 MB, no .NET install needed, rules built in)
 
-Copy both files to a USB stick or your RMM tool's file share. In Visual Studio, right-click the App project >
+Copy it to a USB stick or your RMM tool's file share. In Visual Studio, right-click the App project >
 Publish > `win-x64-singlefile`. The profile lives in `src/EventTriage.App/Properties/PublishProfiles/`.
 
 #### Smaller exe (needs .NET 8 installed)
@@ -275,7 +274,7 @@ EventTriageCli.exe --file System.evtx [--file Application.evtx] [-f ...] [-o PAT
 ```
 
 Publish it with `dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-singlefile`
-(about 35 MB self-contained, plus `rules.json`). CI uploads it as the `EventTriageCli-win-x64` artifact.
+(about 35 MB self-contained, rules built in). CI uploads it as the `EventTriageCli-win-x64` artifact.
 
 ## Signing the exes yourself
 
@@ -381,10 +380,16 @@ If the machine can't be reached or refuses access, a red banner explains what to
 
 ## Adding and editing rules
 
-Rules live in `rules.json` next to `EventTriage.exe`. Edit it in any text editor, then click **Reload rules** in the
-status bar (or restart). If the file is missing it is recreated from the built-in defaults; if it has a mistake,
-the app shows a banner with the line number and falls back to the built-in rules so a typo never breaks a triage.
-The defaults are in `src/EventTriage.Core/Rules/default-rules.json`.
+The rules are built into the exe (`src/EventTriage.Core/Rules/default-rules.json`), so nothing else needs to sit next
+to it. Your own rules go in `rules.json` next to `EventTriage.exe`: **Edit rules** in the status bar creates it the
+first time, as a short file with `"addToBuiltIn": true` and empty `rules` and `ignore` lists. Entries you add there
+come before the built-in ones, so they win. Hide as harmless and Flag this write to the same file. Edit it in any
+text editor, then click **Reload rules** (or restart). If it has a mistake, the app shows a banner with the line
+number and falls back to the built-in rules so a typo never breaks a triage.
+
+A `rules.json` without `"addToBuiltIn": true` (like the full copy shipped before 1.7.1) replaces the built-in rules
+completely. Use that only if you want full control; an old unedited copy is best deleted so you get new rules.
+The CLI reads the same file next to `EventTriageCli.exe`, or the one you pass with `--rules`.
 
 Comments (`//`) and trailing commas are allowed.
 

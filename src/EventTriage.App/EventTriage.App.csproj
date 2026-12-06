@@ -19,9 +19,4 @@
     <ProjectReference Include="..\EventTriage.Collection\EventTriage.Collection.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- Editable rules file shipped next to EventTriage.exe (kept outside the single-file bundle). -->
-    <None Include="..\EventTriage.Core\Rules\default-rules.json" Link="rules.json"
-          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-  </ItemGroup>
 </Project>

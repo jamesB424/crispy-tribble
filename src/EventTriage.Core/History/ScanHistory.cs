@@ -76,22 +76,37 @@ public static class ScanHistory
         return list;
     }
 
-    /// <summary>Latest scan against the average of up to three before it.</summary>
+    /// <summary>
+    /// The scans that can be compared with the latest one: those over the same time range. A 7-day scan that
+    /// includes last week's crash isn't "worse" than a since-boot scan that doesn't.
+    /// </summary>
+    public static IReadOnlyList<HistoryEntry> Comparable(IReadOnlyList<HistoryEntry> history) =>
+        history.Count == 0 ? history : history.Where(e => string.Equals(e.Window, history[^1].Window, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    /// <summary>Latest scan against the average of up to three before it over the same time range.</summary>
     public static Trend TrendOf(IReadOnlyList<HistoryEntry> history)
     {
+        history = Comparable(history);
         if (history.Count < 2) return Trend.None;
         var latest = history[^1];
         var before = history.Take(history.Count - 1).TakeLast(3).Average(e => e.Score);
         var diff = latest.Score - before;
-        var margin = Math.Max(5, before * 0.15);
+        // 15% of the counts part only: the status part (x1000) would make the margin swallow any change in counts.
+        var margin = Math.Max(5, (before % 1000) * 0.15);
         return diff > margin ? Trend.Worse : diff < -margin ? Trend.Better : Trend.Same;
     }
 
-    public static string Describe(IReadOnlyList<HistoryEntry> history) => TrendOf(history) switch
+    public static string Describe(IReadOnlyList<HistoryEntry> history)
     {
-        Trend.Worse => $"Worse than the last {Math.Min(3, history.Count - 1)} scan{(history.Count > 2 ? "s" : "")}",
-        Trend.Better => $"Better than the last {Math.Min(3, history.Count - 1)} scan{(history.Count > 2 ? "s" : "")}",
-        Trend.Same => "About the same as recent scans",
-        _ => "First scan of this PC",
-    };
+        var same = Comparable(history);
+        var n = Math.Min(3, same.Count - 1);
+        var scans = $"the last {(n == 1 ? "scan" : $"{n} scans")} over {(same.Count > 0 ? same[^1].Window.ToLowerInvariant() : "this range")}";
+        return TrendOf(history) switch
+        {
+            Trend.Worse => $"Worse than {scans}",
+            Trend.Better => $"Better than {scans}",
+            Trend.Same => $"About the same as {scans}",
+            _ => history.Count > 1 ? "First scan over this time range" : "First scan of this PC",
+        };
+    }
 }

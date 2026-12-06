@@ -65,7 +65,7 @@ public class RuleSetLoaderTests
     }
 
     [Fact]
-    public void LoadOrDefault_creates_missing_file()
+    public void LoadOrDefault_uses_built_in_rules_without_writing_a_file()
     {
         var dir = Directory.CreateTempSubdirectory();
         try
@@ -73,8 +73,57 @@ public class RuleSetLoaderTests
             var path = Path.Combine(dir.FullName, "rules.json");
             var set = RuleSetLoader.LoadOrDefault(path, out var warning);
             Assert.Null(warning);
-            Assert.True(File.Exists(path));
-            Assert.NotEmpty(set.Rules);
+            Assert.False(File.Exists(path));
+            Assert.Equal(RuleSetLoader.LoadDefault().Rules.Count, set.Rules.Count);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void Starter_file_adds_to_the_built_in_rules()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "rules.json");
+            RuleSetLoader.EnsureFile(path);
+            var builtIn = RuleSetLoader.LoadDefault();
+            var empty = RuleSetLoader.LoadOrDefault(path, out var warning);
+            Assert.Null(warning);
+            Assert.Equal(builtIn.Rules.Count, empty.Rules.Count);
+            Assert.Equal(builtIn.Ignore.Count, empty.Ignore.Count);
+
+            // Hide as harmless on a missing file starts from the starter, not a full copy.
+            File.Delete(path);
+            RuleFileEditor.AddToFile(path, j => RuleFileEditor.AddIgnore(j, RuleFileEditor.IgnoreFor(TestData.Event("Contoso", 9), "mine")));
+            var text = File.ReadAllText(path);
+            Assert.Contains("\"addToBuiltIn\": true", text);
+            Assert.True(text.Length < 3000);
+            var set = RuleSetLoader.LoadOrDefault(path, out warning);
+            Assert.Null(warning);
+            Assert.Equal(builtIn.Ignore.Count + 1, set.Ignore.Count);
+            Assert.Equal("Contoso", set.Ignore[0].Source);
+            Assert.Equal(builtIn.Rules.Count, set.Rules.Count);
+
+            // A flagged rule comes first, so it wins over a built-in one for the same event.
+            RuleFileEditor.AddToFile(path, j => RuleFileEditor.AddRule(j, RuleFileEditor.RuleFor(TestData.Event("disk", 7), "Mine", RuleSeverity.Low, "My disk rule", null, null)));
+            var engine = new RuleEngine(RuleSetLoader.LoadOrDefault(path, out _));
+            Assert.Equal("My disk rule", engine.Match(TestData.Event("disk", 7))!.Rule.DisplayTitle);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void A_full_rules_file_still_replaces_the_built_in_rules()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "rules.json");
+            File.WriteAllText(path, """{ "rules": [ { "source": "disk", "eventIds": [7], "category": "Disk", "severity": "High" } ] }""");
+            var set = RuleSetLoader.LoadOrDefault(path, out var warning);
+            Assert.Null(warning);
+            Assert.Single(set.Rules);
         }
         finally { dir.Delete(true); }
     }

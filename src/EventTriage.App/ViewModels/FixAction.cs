@@ -26,6 +26,28 @@ public sealed record FixAction(string Label, string File, string? Arguments = nu
     private static readonly FixAction WindowsUpdate = new("Windows Update", "ms-settings:windowsupdate");
     private static readonly FixAction WindowsSecurity = new("Windows Security", "windowsdefender://threat");
     private static readonly FixAction DiskManagement = new("Disk Management", "diskmgmt.msc");
+    private static readonly FixAction DisplaySettings = new("Display settings", "ms-settings:display");
+
+    /// <summary>
+    /// The graphics vendor's own app when it's installed (AMD Software for GPU tuning and driver resets, the NVIDIA
+    /// app), since that's where the fix starts; otherwise Windows' display settings.
+    /// </summary>
+    private static FixAction GraphicsTool(ProblemCardViewModel card)
+    {
+        var text = $"{card.Title} {card.Detail} {card.Fix}";
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        if (text.Contains("AMD", StringComparison.OrdinalIgnoreCase) || text.Contains("Radeon", StringComparison.OrdinalIgnoreCase))
+        {
+            var amd = System.IO.Path.Combine(programFiles, "AMD", "CNext", "CNext", "RadeonSoftware.exe");
+            if (System.IO.File.Exists(amd)) return new("AMD Software", amd);
+        }
+        if (text.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase))
+        {
+            var nvidia = System.IO.Path.Combine(programFiles, "NVIDIA Corporation", "NVIDIA app", "CEF", "NVIDIA app.exe");
+            if (System.IO.File.Exists(nvidia)) return new("NVIDIA app", nvidia);
+        }
+        return DisplaySettings;
+    }
 
     /// <summary>Turns Defender real-time protection back on. Tamper Protection or a policy can still refuse it.</summary>
     public static readonly FixAction DefenderOn = new("Turn protection on", "powershell.exe",
@@ -56,7 +78,7 @@ public sealed record FixAction(string Label, string File, string? Arguments = nu
             if (Has("Device drivers")) return [DeviceManager];
             if (Has("TPM")) return [new("TPM management", "tpm.msc"), new("Device security", "windowsdefender://devicesecurity")];
             if (Has("Blue screen") || Has("Stability")) return [Reliability];
-            if (Has("GPU") || Has("graphics")) return [DeviceManager];
+            if (Has("GPU") || Has("graphics")) return [GraphicsTool(card), DeviceManager];
             return [EventViewer];
         }
 
@@ -64,7 +86,8 @@ public sealed record FixAction(string Label, string File, string? Arguments = nu
         {
             Glyphs.Shield => [WindowsSecurity, Reliability],
             Glyphs.Stopwatch => [new("Startup apps", "ms-settings:startupapps"), new("Task Manager", "taskmgr.exe")],
-            Glyphs.Display => [DeviceManager, Reliability],
+            Glyphs.Display => [GraphicsTool(card), DeviceManager],
+            Glyphs.Power when Has("graphics") => [GraphicsTool(card), Reliability],
             Glyphs.Power => [Reliability, EventViewer],
             Glyphs.Disk => [DiskManagement, EventViewer],
             Glyphs.Hardware when Has("memory") => [new("Memory Diagnostic", "mdsched.exe"), Reliability],

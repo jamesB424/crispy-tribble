@@ -57,9 +57,9 @@ jobs:
           dotnet publish src/EventTriage.App -p:PublishProfile=win-x64-small -p:Version=$v
           dotnet publish src/EventTriage.Cli -p:PublishProfile=win-x64-small -p:Version=$v
           New-Item -ItemType Directory -Force out, full, small | Out-Null
-          Copy-Item src/EventTriage.App/bin/Release/publish/win-x64/EventTriage.exe, src/EventTriage.App/bin/Release/publish/win-x64/rules.json full/
+          Copy-Item src/EventTriage.App/bin/Release/publish/win-x64/EventTriage.exe full/
           Copy-Item src/EventTriage.Cli/bin/Release/publish/win-x64/EventTriageCli.exe full/
-          Copy-Item src/EventTriage.App/bin/Release/publish/win-x64-small/EventTriage.exe, src/EventTriage.App/bin/Release/publish/win-x64-small/rules.json small/
+          Copy-Item src/EventTriage.App/bin/Release/publish/win-x64-small/EventTriage.exe small/
           Copy-Item src/EventTriage.Cli/bin/Release/publish/win-x64-small/EventTriageCli.exe small/
           # Optional signing: add the repository secrets SIGNING_PFX_BASE64 and SIGNING_PFX_PASSWORD
           # (see docs/guide.md, "Signing the exes yourself"). Without them the exes are left unsigned.
@@ -78,7 +78,6 @@ jobs:
           Compress-Archive -Path full/* -DestinationPath "out/EventTriage-$v-win-x64.zip"
           Compress-Archive -Path small/* -DestinationPath "out/EventTriage-$v-win-x64-small.zip"
           Copy-Item full/EventTriage.exe out/EventTriage.exe
-          Copy-Item full/rules.json out/rules.json
           Get-ChildItem out | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
 
       - name: Create the release
@@ -89,9 +88,11 @@ jobs:
           $tag = "${{ steps.v.outputs.tag }}"
           $notes = @"
           **Downloads**
-          - ``EventTriage-${{ steps.v.outputs.version }}-win-x64.zip``: EventTriage.exe, EventTriageCli.exe and rules.json. Self-contained, nothing to install.
+          - ``EventTriage-${{ steps.v.outputs.version }}-win-x64.zip``: EventTriage.exe and EventTriageCli.exe. Self-contained, nothing to install.
           - ``EventTriage-${{ steps.v.outputs.version }}-win-x64-small.zip``: the same, a few MB each, for PCs that already have the .NET 8 Desktop Runtime.
-          - ``EventTriage.exe`` / ``rules.json`` on their own, if you just want the app.
+          - ``EventTriage.exe`` on its own, if you just want the app. The rules are built in; no other files needed.
+
+          If you kept a ``rules.json`` from an older version next to the exe, delete it (unless you edited it): it replaces the newer built-in rules.
 
           Windows SmartScreen may ask you to confirm the first run ("More info" > "Run anyway").
           $(if ("${{ steps.publish.outputs.signed }}" -eq "true") { "`nThe exes are signed with a self-signed certificate. To trust it on a PC, download ``EventTriage-signing.cer`` and run ``scripts/signing/Trust-SigningCert.ps1`` as administrator.`n" })
