@@ -15,10 +15,12 @@ Get the latest version from the **[Releases page](https://github.com/jamesB424/c
 | File | What it is |
 |---|---|
 | `EventTriage.exe` | Just the app. Download and run it. Nothing to install. |
-| `EventTriage-<version>-win-x64.zip` | The app, the command-line tool (`EventTriageCli.exe`) and `rules.json`. |
+| `EventTriage-<version>-win-x64.zip` | The app and the command-line tool (`EventTriageCli.exe`). |
 | `EventTriage-<version>-win-x64-small.zip` | The same, a few MB each, for PCs that already have the .NET 8 Desktop Runtime. |
 
-`rules.json` holds the rules. Keep it next to the exe to edit them; if it is missing, the app recreates it with the built-in rules.
+The rules are built into the exe, so it runs on its own. To add your own, click **Edit rules** (or Hide as harmless /
+Flag this): that creates a small `rules.json` next to the exe with just your additions. If you kept a full `rules.json`
+from a version before 1.7.1, delete it unless you edited it, because it replaces the newer built-in rules.
 
 Windows may say "Unknown publisher" because the exes aren't signed. To sign them for your own PCs, see
 [signing the exes yourself](docs/guide.md#signing-the-exes-yourself).

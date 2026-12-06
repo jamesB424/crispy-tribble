@@ -844,7 +844,21 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void OpenRulesFile() => _ui.OpenWithShell(_rulesPath);
+    private void OpenRulesFile()
+    {
+        // The rules are built into the exe; rules.json only exists once there's something of your own in it.
+        try
+        {
+            RuleSetLoader.EnsureFile(_rulesPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _ui.ShowError("Couldn't create rules.json",
+                $"{ex.Message}\n\nIf EventTriage is in Program Files, run it as administrator once, or copy it to a folder you can write to.");
+            return;
+        }
+        _ui.OpenWithShell(_rulesPath);
+    }
 
     [RelayCommand(CanExecute = nameof(CanReloadRules))]
     private Task ReloadRulesAsync() => RescanAsync();

@@ -85,7 +85,7 @@ public sealed partial class MainViewModel
         if (e is null || IsBusy) return;
         if (!_ui.Confirm("Hide as harmless",
                 $"Hide every {e.Source} event {e.EventId} from now on?\n\n" +
-                $"This adds it to the known-harmless list in rules.json ({_rulesPath}). " +
+                $"This adds it to your known-harmless list in rules.json ({_rulesPath}), created if needed. " +
                 "They'll still be counted, and Show harmless brings them back. Edit rules.json to undo it."))
             return;
         var entry = RuleFileEditor.IgnoreFor(e.Model, $"Marked harmless in EventTriage on {DateTime.Today:yyyy-MM-dd}.");

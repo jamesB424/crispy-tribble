@@ -908,6 +908,19 @@
     },
     {
       "source": "DistributedCOM",
+      "eventIds": [10001],
+      "log": "System",
+      "messageContains": ["Microsoft.WidgetsPlatformRuntime", "WidgetService.exe"],
+      "reason": "The Widgets board's background service couldn't start (often 0x80073D00 when the Widgets runtime is being updated or Widgets are turned off). Harmless unless Widgets are needed."
+    },
+    {
+      "source": "volsnap",
+      "eventIds": [36],
+      "log": "System",
+      "reason": "Older restore points (shadow copies) were removed because they hit the space limit set in System Protection. Normal housekeeping; raise Max Usage in System Protection if you need restore points kept longer."
+    },
+    {
+      "source": "DistributedCOM",
       "eventIds": [10016],
       "log": "System",
       "reason": "DCOM permission noise from built-in Windows components. Microsoft documents it as safe to ignore."

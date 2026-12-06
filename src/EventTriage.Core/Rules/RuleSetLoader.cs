@@ -42,6 +42,45 @@ public static class RuleSetLoader
         return set;
     }
 
+    /// <summary>
+    /// A new rules.json: empty lists on top of the built-in rules. The app writes it the first time you hide or
+    /// flag an event or open Edit rules, so the exe runs on its own without any file next to it.
+    /// </summary>
+    public const string StarterJson = """
+        // Your own EventTriage rules, on top of the ones built into EventTriage.exe.
+        // Entries here come first, so they win over the built-in ones. Hide as harmless and Flag this add to it.
+        // rules: source or sources, eventIds, optional log / levels / messageContains / data / notData, category,
+        //        severity (Low/Medium/High/Critical), title, explanation, optional details template, fix, escalateAtCount.
+        // ignore: known-harmless events to hide (same matching fields, plus a reason).
+        // To replace the built-in rules completely, set "addToBuiltIn" to false and list every rule here.
+        // See docs/guide.md for the full reference.
+        {
+          "addToBuiltIn": true,
+          "rules": [
+          ],
+          "ignore": [
+          ]
+        }
+        """;
+
+    /// <summary>Your entries first (first match wins), then the built-in ones.</summary>
+    public static RuleSet Merge(RuleSet mine, RuleSet builtIn) => new()
+    {
+        AddToBuiltIn = true,
+        Rules = [.. mine.Rules, .. builtIn.Rules],
+        Ignore = [.. mine.Ignore ?? [], .. builtIn.Ignore ?? []],
+        CategoryOrder = [.. mine.CategoryOrder ?? [], .. builtIn.CategoryOrder ?? []],
+    };
+
+    /// <summary>Creates <paramref name="path"/> from <see cref="StarterJson"/> if it doesn't exist yet.</summary>
+    public static void EnsureFile(string path)
+    {
+        if (File.Exists(path)) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        File.WriteAllText(path, StarterJson);
+    }
+
+    /// <summary>Reads a rules file; one marked "addToBuiltIn" is merged with the built-in rules.</summary>
     public static RuleSet LoadFile(string path)
     {
         string json;
@@ -53,7 +92,8 @@ public static class RuleSetLoader
         {
             throw new RuleSetException($"Could not read {path}: {ex.Message}", ex);
         }
-        return Parse(json);
+        var set = Parse(json);
+        return set.AddToBuiltIn ? Merge(set, LoadDefault()) : set;
     }
 
     /// <summary>The rules compiled into the app, used as a fallback.</summary>
@@ -69,24 +109,13 @@ public static class RuleSetLoader
     public static RuleSet LoadDefault() => Parse(LoadDefaultJson());
 
     /// <summary>
-    /// Loads rules from <paramref name="path"/>. If the file is missing it is created from the defaults;
-    /// if it is invalid the defaults are used and <paramref name="warning"/> explains why.
+    /// Loads rules from <paramref name="path"/>. Without the file, the rules built into the exe are used (nothing is
+    /// written); if it is invalid the built-in rules are used and <paramref name="warning"/> explains why.
     /// </summary>
     public static RuleSet LoadOrDefault(string path, out string? warning)
     {
         warning = null;
-        if (!File.Exists(path))
-        {
-            try
-            {
-                File.WriteAllText(path, LoadDefaultJson());
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                warning = $"{Path.GetFileName(path)} was not found and could not be created ({ex.Message}). Using built-in rules.";
-            }
-            return LoadDefault();
-        }
+        if (!File.Exists(path)) return LoadDefault();
 
         try
         {

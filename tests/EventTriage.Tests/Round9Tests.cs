@@ -114,4 +114,35 @@ public class Round9Tests
         var e = TestData.Event("VSS", 8193, log: "Application", message: "Volume Shadow Copy Service error: Unexpected error calling routine RegOpenKeyExW. hr = 0x80070005, Access is denied.");
         Assert.Null(Engine.MatchIgnore(e));
     }
+
+    [Fact]
+    public void Widgets_dcom_and_restore_point_cleanup_are_hidden()
+    {
+        var widgets = TestData.Event("DistributedCOM", 10001,
+            message: "Unable to start a DCOM Server: {740FE937-01F7-4482-AA62-C83F0AD3D6D0} as Unavailable/Unavailable. The error:\r\n\"2147958016\"\r\nHappened while starting this command:\r\n\"C:\\Program Files\\WindowsApps\\Microsoft.WidgetsPlatformRuntime_1.6.19.0_x64__8wekyb3d8bbwe\\WidgetService\\WidgetService.exe\" -RegisterProcessAsComServer -Embedding");
+        Assert.Null(Engine.Match(widgets));
+        Assert.NotNull(Engine.MatchIgnore(widgets));
+
+        var otherDcom = TestData.Event("DistributedCOM", 10001, message: "Unable to start a DCOM Server: {X}. Happened while starting this command: C:\\Contoso\\agent.exe");
+        Assert.Null(Engine.MatchIgnore(otherDcom));
+
+        var volsnap = TestData.Event("volsnap", 36, message: "The shadow copies of volume C: were aborted because the shadow copy storage could not grow due to a user imposed limit.");
+        Assert.Null(Engine.Match(volsnap));
+        Assert.NotNull(Engine.MatchIgnore(volsnap));
+    }
+
+    [Fact]
+    public void History_only_compares_scans_over_the_same_time_range()
+    {
+        // The app scans the last 24 hours on start; a 7-day scan right after includes last week's reset.
+        EventTriage.Core.History.HistoryEntry H(int minutesAgo, string window, StatusColor s, int problems) =>
+            new(Now.AddMinutes(-minutesAgo), window, s, problems, 10, 1);
+        List<EventTriage.Core.History.HistoryEntry> history = [H(2, "Last 24 hours", StatusColor.Amber, 2), H(0, "Last 7 days", StatusColor.Red, 3)];
+        Assert.Equal(EventTriage.Core.History.Trend.None, EventTriage.Core.History.ScanHistory.TrendOf(history));
+        Assert.Equal("First scan over this time range", EventTriage.Core.History.ScanHistory.Describe(history));
+
+        history.Insert(0, H(15, "Last 7 days", StatusColor.Red, 6));
+        Assert.Equal(EventTriage.Core.History.Trend.Better, EventTriage.Core.History.ScanHistory.TrendOf(history));
+        Assert.Equal("Better than the last scan over last 7 days", EventTriage.Core.History.ScanHistory.Describe(history));
+    }
 }

@@ -108,6 +108,13 @@ public sealed class IgnoreRule : EventMatcher
 /// <summary>Root object of rules.json.</summary>
 public sealed class RuleSet
 {
+    /// <summary>
+    /// True: this file only adds to the rules built into the exe (its entries come first, so they win).
+    /// False: it replaces them, as a full copy of the rules (the way rules.json worked before 1.7.1).
+    /// </summary>
+    [JsonPropertyName("addToBuiltIn")]
+    public bool AddToBuiltIn { get; set; }
+
     [JsonPropertyName("rules")]
     public List<TriageRule> Rules { get; set; } = [];
 
