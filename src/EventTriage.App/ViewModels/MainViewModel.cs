@@ -424,7 +424,7 @@ public sealed partial class MainViewModel : ObservableObject
         VerdictSentence = PlainSummary.Sentence(result);
         List<ProblemCardViewModel> cards = [
             .. result.Findings.Select(f => new ProblemCardViewModel(f)),
-            .. result.Health.Where(h => h.Status is StatusColor.Red or StatusColor.Amber).OrderByDescending(h => h.Status).Select(h => new ProblemCardViewModel(h)),
+            .. PlainSummary.HealthToFix(result).Select(h => new ProblemCardViewModel(h)),
         ];
         var remote = result.Machine.IsRemote && !result.Machine.IsFromFile ? result.Machine.ComputerName : null;
         foreach (var card in cards) card.Actions = FixAction.For(card, remote, result.Machine.IsFromFile);

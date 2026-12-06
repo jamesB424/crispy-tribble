@@ -200,9 +200,24 @@ public class RealOutputRegressionTests
     [Fact]
     public void Hresult_in_service_7023_details()
     {
-        var xml = TestData.Xml("Service Control Manager", 7023, [("param1", "Microsoft Usage and Quality Insights"), ("param2", "%%2147943515")]);
+        var xml = TestData.Xml("Service Control Manager", 7023, [("param1", "Contoso Agent"), ("param2", "%%2147942402")]);
         var match = Engine.Match(TestData.Event("Service Control Manager", 7023, xml: xml));
-        Assert.StartsWith("Service Microsoft Usage and Quality Insights: error 1115", match!.Details);
+        Assert.StartsWith("Service Contoso Agent: error 2", match!.Details);
+    }
+
+    [Theory]
+    [InlineData("%%1115")]
+    [InlineData("1115")]
+    [InlineData("%%2147943515")]
+    [InlineData("-2147023781")]
+    [InlineData("0x8007045B")]
+    [InlineData("0x45b")]
+    public void Shutdown_in_progress_7023_is_hidden_in_every_spelling(string code)
+    {
+        var xml = TestData.Xml("Service Control Manager", 7023, [("param1", "Microsoft Usage and Quality Insights"), ("param2", code)]);
+        var e = TestData.Event("Service Control Manager", 7023, xml: xml);
+        Assert.Null(Engine.Match(e));
+        Assert.NotNull(Engine.MatchIgnore(e));
     }
 
     [Fact]

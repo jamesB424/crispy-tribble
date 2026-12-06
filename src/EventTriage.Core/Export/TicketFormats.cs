@@ -39,7 +39,7 @@ public static class TicketFormats
         var sb = new StringBuilder();
         sb.AppendLine($"{r.Machine.ComputerName}: {PlainSummary.Headline(r)} ({r.Window.InlineLabel}, {TicketSummaryBuilder.StatusWord(r.OverallStatus)})");
         var lines = r.Findings.Select(f => f.Title)
-            .Concat(r.Health.Where(h => h.Status is StatusColor.Red or StatusColor.Amber).Select(h => h.Text))
+            .Concat(PlainSummary.HealthToFix(r).Select(h => h.Text))
             .Concat(PlainSummary.OtherIssues(r).Where(i => !r.Findings.Any()).Take(5).Select(i => $"{i.Title} x{i.Count}"))
             .Distinct()
             .ToList();

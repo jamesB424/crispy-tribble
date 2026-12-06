@@ -16,15 +16,6 @@ public static class GpuCollector
     private const int MaxReportedFiles = 12;
     private const long TailBytes = 2 * 1024 * 1024;
 
-    /// <summary>
-    /// Log files that aren't the driver: NVIDIA's nvtopps (performance tuning / optimal settings service) logs
-    /// "ERROR!" for laptops and cards it can't tune, which says nothing about driver health.
-    /// </summary>
-    private static readonly string[] SkipFilePrefixes = ["nvtopps"];
-
-    /// <summary>Folders under these names are caches, not logs.</summary>
-    private static readonly string[] SkipDirectories = ["DXCache", "GLCache", "NV_Cache", "ShaderCache", "DxcCache", "VkCache", "Cache", "CefCache", "GPUCache", "Code Cache", "Downloader", "Installer2", "Packages"];
-
     public static GpuInsight Collect(string? computerName, TimeWindow window, DateTime now, CancellationToken ct = default)
     {
         var remote = CollectionRequest.IsRemoteName(computerName) ? computerName!.Trim() : null;
@@ -182,8 +173,7 @@ public static class GpuCollector
                 if (!Directory.Exists(folder)) continue;
                 searched.Add(folder);
                 var files = new DirectoryInfo(folder).EnumerateFiles("*", options)
-                    .Where(f => !InSkippedDirectory(folder, f.FullName))
-                    .Where(f => !SkipFilePrefixes.Any(p => f.Name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+                    .Where(f => !VendorLogFilter.IsSkipped(folder, f.FullName))
                     .Where(f => f.LastWriteTime >= since)
                     .Where(f => f.Extension.Equals(".log", StringComparison.OrdinalIgnoreCase) || f.Extension.Equals(".txt", StringComparison.OrdinalIgnoreCase)
                                 || f.Extension.Equals(".dmp", StringComparison.OrdinalIgnoreCase))
@@ -212,12 +202,6 @@ public static class GpuCollector
             .OrderByDescending(f => f.IsDump).ThenByDescending(f => f.ErrorCount).ThenByDescending(f => f.LastWrite)
             .Take(MaxReportedFiles).ToList();
         return (ordered, searched);
-    }
-
-    private static bool InSkippedDirectory(string root, string path)
-    {
-        var relative = Path.GetRelativePath(root, Path.GetDirectoryName(path) ?? root);
-        return relative.Split(Path.DirectorySeparatorChar).Any(part => SkipDirectories.Any(s => part.Equals(s, StringComparison.OrdinalIgnoreCase) || part.EndsWith("Cache", StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>The last 2 MB of a log, shared-read so a log the driver has open can still be read.</summary>

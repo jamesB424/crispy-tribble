@@ -343,7 +343,7 @@
       "source": "Service Control Manager",
       "eventIds": [7023],
       "log": "System",
-      "notData": { "param2": "(^|%%)1115$", "param1": "^Downloaded Maps Manager$" },
+      "notData": { "param2": "^(%%)?(1115|2147943515|-2147023781|0x0*45b|0x8007045b)$", "param1": "^Downloaded Maps Manager$" },
       "category": "Service failures",
       "severity": "Medium",
       "title": "Service terminated with error",
@@ -877,8 +877,21 @@
       "source": "Service Control Manager",
       "eventIds": [7023],
       "log": "System",
-      "data": { "param2": "(^|%%)1115$" },
+      "data": { "param2": "^(%%)?(1115|2147943515|-2147023781|0x0*45b|0x8007045b)$" },
       "reason": "A service stopped with 'a system shutdown is in progress' (error 1115) because Windows was shutting down. Expected."
+    },
+    {
+      "source": "Microsoft-Windows-Windows Firewall With Advanced Security",
+      "eventIds": [2042],
+      "log": "System",
+      "reason": "Windows Firewall couldn't read a piece of its configuration at boot ('Config Read Failed', usually 'Access is denied') and carries on with the rest. Seen on most Windows 11 PCs; the Firewall health check shows whether it's actually on."
+    },
+    {
+      "source": "VSS",
+      "eventIds": [8193, 13],
+      "log": "Application",
+      "messageContains": ["0x8007045b"],
+      "reason": "Volume Shadow Copy tried to start while Windows was shutting down (0x8007045b, 'a system shutdown is in progress'). Expected at shutdown; restore points and backups aren't affected."
     },
     {
       "source": "Service Control Manager",

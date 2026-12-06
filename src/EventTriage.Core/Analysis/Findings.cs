@@ -7,7 +7,10 @@ using EventTriage.Core.Rules;
 namespace EventTriage.Core.Analysis;
 
 /// <summary>A conclusion drawn from several sources at once ("power loss at 18:20, GPU hung just before").</summary>
-public sealed record Finding(StatusColor Severity, string Title, string Detail, string? Fix, DateTime? Time = null);
+/// <param name="EventTimes">When the events it explains were logged, so the list of logged issues can say "explained above".</param>
+/// <param name="CoversHealth">Names of health checks it already explains, so they don't get a card of their own.</param>
+public sealed record Finding(StatusColor Severity, string Title, string Detail, string? Fix, DateTime? Time = null,
+    IReadOnlyList<DateTime>? EventTimes = null, IReadOnlyList<string>? CoversHealth = null);
 
 /// <summary>
 /// Correlates events, crash dumps, live dumps and software changes into plain-English findings, so the
@@ -24,6 +27,9 @@ public static class FindingsBuilder
 
     private static readonly TimeSpan SameRestart = TimeSpan.FromMinutes(10);
 
+    /// <summary>Restarts this close together are one incident (a PC that hung, was reset, and hung again while starting).</summary>
+    public static readonly TimeSpan SameIncident = TimeSpan.FromMinutes(15);
+
     public static IReadOnlyList<Finding> Build(IReadOnlyList<TriageEvent> events, CrashInsight? crashes, GpuInsight? gpu, int maxRestarts = 5,
         IReadOnlyList<TriageEvent>? hidden = null, IReadOnlyList<EventTriage.Core.Health.HealthCheck>? health = null)
     {
@@ -32,15 +38,16 @@ public static class FindingsBuilder
         var liveDumps = gpu?.GraphicsLiveDumps.ToList() ?? [];
         var hardware = events.Where(IsHardwareEvent).OrderBy(e => e.TimeCreated).ToList();
 
-        foreach (var restart in Restarts(events).Take(maxRestarts))
-            findings.Add(DescribeRestart(restart, crashes, gpuEvents, liveDumps, gpu, hardware));
+        var incidents = Incidents(Restarts(events)).Take(maxRestarts).ToList();
+        foreach (var incident in incidents)
+            findings.Add(DescribeIncident(incident, crashes, gpuEvents, liveDumps, gpu, hardware));
 
         if (HardwareTrouble(hardware) is { } hw) findings.Add(hw);
         if (NetworkDrops(events) is { } net) findings.Add(net);
         if (SlowBoot(events, hidden ?? []) is { } boot) findings.Add(boot);
         if (SecurityAgentTrouble(events, health ?? []) is { } av) findings.Add(av);
 
-        if (GpuTrouble(gpuEvents, liveDumps, gpu) is { } trouble) findings.Add(trouble);
+        if (GpuTrouble(gpuEvents, liveDumps, gpu, incidents) is { } trouble) findings.Add(trouble);
         if (DriverChange(crashes, gpuEvents, liveDumps) is { } change) findings.Add(change);
 
         return findings;
@@ -109,61 +116,126 @@ public static class FindingsBuilder
         return null;
     }
 
-    private static Finding DescribeRestart(Restart r, CrashInsight? crashes, List<TriageEvent> gpuEvents, List<LiveDump> liveDumps, GpuInsight? gpu,
+    /// <summary>
+    /// Restarts grouped into incidents: each one within <see cref="SameIncident"/> of the one before, oldest first
+    /// inside an incident, newest incident first.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<Restart>> Incidents(IReadOnlyList<Restart> restarts)
+    {
+        var result = new List<IReadOnlyList<Restart>>();
+        List<Restart>? current = null;
+        foreach (var r in restarts.OrderBy(r => r.When))
+        {
+            if (current is not null && r.When - current[^1].When <= SameIncident)
+            {
+                current.Add(r);
+                continue;
+            }
+            current = [r];
+            result.Add(current);
+        }
+        result.Reverse();
+        return result;
+    }
+
+    /// <summary>The graphics evidence window of an incident: the hour before its first restart up to its last.</summary>
+    private static bool InIncident(DateTime t, IReadOnlyList<Restart> incident) =>
+        t >= incident[0].When - GpuLookback && t <= incident[^1].When.AddMinutes(1);
+
+    private static Finding DescribeIncident(IReadOnlyList<Restart> incident, CrashInsight? crashes, List<TriageEvent> gpuEvents, List<LiveDump> liveDumps, GpuInsight? gpu,
         List<TriageEvent> hardware)
     {
-        var at = r.When;
-        var dump = crashes?.Dumps.Where(d => (d.Time - at).Duration() <= TimeSpan.FromMinutes(15)).OrderBy(d => (d.Time - at).Duration()).FirstOrDefault();
-        var code = dump?.BugcheckCode ?? r.Bugcheck;
-        var blueScreen = code is > 0;
+        var first = incident[0].When;
+        var last = incident[^1].When;
+        var dumps = incident.Select(r => crashes?.Dumps.Where(d => (d.Time - r.When).Duration() <= TimeSpan.FromMinutes(15)).OrderBy(d => (d.Time - r.When).Duration()).FirstOrDefault())
+            .ToList();
+        var codes = incident.Select((r, i) => dumps[i]?.BugcheckCode ?? r.Bugcheck).ToList();
+        var blueIndex = codes.FindIndex(c => c is > 0);
+        var blueScreen = blueIndex >= 0;
 
-        var gpuBefore = gpuEvents.Where(e => e.TimeCreated <= at.AddMinutes(1) && e.TimeCreated >= at - GpuLookback).ToList();
-        var dumpsBefore = liveDumps.Where(d => d.Dump.Time <= at.AddMinutes(1) && d.Dump.Time >= at - GpuLookback).ToList();
-        var gpuRelated = gpuBefore.Count > 0 || dumpsBefore.Count > 0 || (code is uint c && StopCodes.IsGraphics(c));
-        var hwBefore = hardware.Where(e => e.TimeCreated <= at.AddMinutes(1) && e.TimeCreated >= at - GpuLookback).ToList();
+        var gpuBefore = gpuEvents.Where(e => InIncident(e.TimeCreated, incident)).ToList();
+        var dumpsBefore = liveDumps.Where(d => InIncident(d.Dump.Time, incident)).ToList();
+        var gpuRelated = gpuBefore.Count > 0 || dumpsBefore.Count > 0 || codes.Any(c => c is uint v && StopCodes.IsGraphics(v));
+        var hwBefore = hardware.Where(e => InIncident(e.TimeCreated, incident)).ToList();
 
         var detail = new List<string>();
-        var pieces = new List<string>();
-        if (r.KernelPower is not null) pieces.Add($"Kernel-Power 41 at {T(r.KernelPower.TimeCreated)} (bugcheck {(r.Bugcheck is uint b ? (b == 0 ? "0" : $"0x{b:X}") : "unknown")})");
-        if (r.Unexpected is not null) pieces.Add(r.ShutdownTime is DateTime st ? $"EventLog 6008 'previous shutdown at {T(st)} was unexpected'" : "EventLog 6008 'previous shutdown was unexpected'");
-        if (pieces.Count > 0) detail.Add(string.Join(" and ", pieces) + (pieces.Count > 1 ? " are the same restart." : "."));
-        if (dump is not null) detail.Add($"Crash dump {dump.FileName}: {dump.StopText}. {dump.Stop.Meaning}");
+        if (incident.Count > 1)
+            detail.Add($"The PC went down {incident.Count} times in {Span(first, last, minutesOnly: true)}, so this is one incident.");
+        foreach (var r in incident)
+        {
+            var pieces = new List<string>();
+            if (r.KernelPower is not null) pieces.Add($"Kernel-Power 41 at {T(r.KernelPower.TimeCreated)} (bugcheck {(r.Bugcheck is uint b ? (b == 0 ? "0" : $"0x{b:X}") : "unknown")})");
+            if (r.Unexpected is not null) pieces.Add(r.ShutdownTime is DateTime st ? $"EventLog 6008 'previous shutdown at {T(st)} was unexpected'" : "EventLog 6008 'previous shutdown was unexpected'");
+            if (pieces.Count > 0) detail.Add(string.Join(" and ", pieces) + (pieces.Count > 1 ? " are the same restart." : "."));
+        }
+        foreach (var dump in dumps.Where(d => d is not null).Distinct())
+            detail.Add($"Crash dump {dump!.FileName}: {dump.StopText}. {dump.Stop.Meaning}");
+        var before = incident.Count > 1 ? "in the hour before and during it" : "in the hour before";
         if (gpuBefore.Count > 0 || dumpsBefore.Count > 0)
-            detail.Add("Graphics trouble in the hour before: " + GpuSummary(gpuBefore, dumpsBefore) + ".");
+        {
+            var card = gpu?.Adapters.FirstOrDefault(a => a.Vendor == (gpu.PrimaryVendor));
+            detail.Add($"Graphics trouble {before}: " + GpuSummary(gpuBefore, dumpsBefore) + "." + (card is null ? "" : $" Card: {card.Text}."));
+        }
         if (hwBefore.Count > 0)
-            detail.Add("Hardware errors in the hour before: " + EventSummary(hwBefore) + ".");
+            detail.Add($"Hardware errors {before}: " + EventSummary(hwBefore) + ".");
 
+        var many = incident.Count > 1;
+        var when = many ? Span(first, last) : T(first);
         string title, fix;
         var vendor = gpu?.PrimaryVendor ?? GpuVendor.Other;
         if (blueScreen)
         {
-            var stop = StopCodes.Lookup(code!.Value);
-            title = $"Blue screen {stop.Name} (0x{code:X}) at {T(at)}";
+            var code = codes[blueIndex]!.Value;
+            var stop = StopCodes.Lookup(code);
+            title = many
+                ? $"{incident.Count} restarts at {when}, with blue screen {stop.Name} (0x{code:X})"
+                : $"Blue screen {stop.Name} (0x{code:X}) at {when}";
             fix = stop.Fix;
             if (hwBefore.Count > 0 && !gpuRelated)
                 fix = $"Hardware errors came first, so start there: {HardwareFix(hwBefore)} Then: {fix}";
         }
         else if (gpuRelated)
         {
-            title = $"Hard reset at {T(at)} right after the graphics driver hung (no blue screen)";
+            title = many
+                ? $"{incident.Count} hard resets at {when} right after the graphics driver hung (no blue screen)"
+                : $"Hard reset at {when} right after the graphics driver hung (no blue screen)";
             fix = GpuFix(vendor) + " A hard reset during a GPU hang also points at the power supply: check the PSU and its PCIe cables, especially if it happens in games.";
         }
         else if (hwBefore.Count > 0)
         {
-            title = $"Hard reset at {T(at)} after hardware errors (no blue screen)";
+            title = many
+                ? $"{incident.Count} hard resets at {when} after hardware errors (no blue screen)"
+                : $"Hard reset at {when} after hardware errors (no blue screen)";
             fix = HardwareFix(hwBefore) + " If it keeps happening, also check the PSU: unstable power shows up as hardware errors too.";
         }
         else
         {
-            title = $"Power loss or hard reset at {T(at)} (no blue screen)";
+            title = many ? $"{incident.Count} power losses or hard resets at {when} (no blue screen)" : $"Power loss or hard reset at {when} (no blue screen)";
             fix = "Power, not software: check the PSU and UPS, power cables and wall socket, CPU/GPU temperatures, and whether someone held the power button. A PC that froze completely and was reset looks the same.";
-            if (r.Bugcheck is null)
+            if (incident.All(r => r.Bugcheck is null))
             {
-                title = r.KernelPower is null ? $"Unexpected shutdown at {T(at)}" : $"Unexpected restart at {T(at)} (cause not recorded)";
+                title = incident.All(r => r.KernelPower is null)
+                    ? (many ? $"{incident.Count} unexpected shutdowns at {when}" : $"Unexpected shutdown at {when}")
+                    : (many ? $"{incident.Count} unexpected restarts at {when} (cause not recorded)" : $"Unexpected restart at {when} (cause not recorded)");
                 fix = "No blue screen or crash dump was found for it, so treat it as a power problem first: " + fix;
             }
         }
-        return new Finding(StatusColor.Red, title, string.Join(" ", detail), fix, at);
+
+        var eventTimes = incident.SelectMany(r => new[] { r.KernelPower, r.Unexpected }).Where(e => e is not null).Select(e => e!.TimeCreated)
+            .Concat(gpuBefore.Select(e => e.TimeCreated)).ToList();
+        IReadOnlyList<string>? covers = dumpsBefore.Count > 0 ? [GpuEvaluator.LiveDumpsName] : null;
+        return new Finding(StatusColor.Red, title, string.Join(" ", detail), fix, last, eventTimes, covers);
+    }
+
+    /// <summary>"2026-12-03 18:20 to 18:21", or with the second date when it's another day.</summary>
+    private static string Span(DateTime first, DateTime last, bool minutesOnly = false)
+    {
+        if (minutesOnly)
+        {
+            var minutes = Math.Max(1, (int)Math.Ceiling((last - first).TotalMinutes));
+            return minutes == 1 ? "about a minute" : $"{minutes} minutes";
+        }
+        return first.Date == last.Date ? $"{T(first)} to {last:HH:mm}" : $"{T(first)} to {T(last)}";
     }
 
     /// <summary>One finding for all hardware errors in the window: what failed, how often, and the first fix to try.</summary>
@@ -359,13 +431,17 @@ public static class FindingsBuilder
                 return $"{g.Key} x{g.Count()} (last {T(g.Max(e => e.TimeCreated))}{(detail is null ? "" : "; " + detail)})";
             }));
 
-    private static Finding? GpuTrouble(List<TriageEvent> gpuEvents, List<LiveDump> liveDumps, GpuInsight? gpu)
+    private static Finding? GpuTrouble(List<TriageEvent> gpuEvents, List<LiveDump> liveDumps, GpuInsight? gpu, IReadOnlyList<IReadOnlyList<Restart>> incidents)
     {
         var errorLines = gpu?.VendorLogs.Where(f => !f.IsDump).Sum(f => f.ErrorCount) ?? 0;
         var vendorDumps = gpu?.VendorLogs.Count(f => f.IsDump) ?? 0;
         // Vendor log lines on their own aren't a finding: the logs are chatty and undocumented, so they only
         // back up real trouble (driver resets, live dumps, vendor crash dumps). They're still listed under Graphics.
         if (gpuEvents.Count == 0 && liveDumps.Count == 0 && vendorDumps == 0) return null;
+        // Graphics trouble that a restart finding already explains (the hang right before a hard reset) would
+        // only repeat it, so this finding is for hangs and resets that happened on their own.
+        bool Explained(DateTime t) => incidents.Any(i => InIncident(t, i));
+        if (vendorDumps == 0 && gpuEvents.All(e => Explained(e.TimeCreated)) && liveDumps.All(d => Explained(d.Dump.Time))) return null;
 
         var vendor = gpu?.PrimaryVendor ?? GpuVendor.Other;
         var parts = new List<string>();
@@ -383,7 +459,8 @@ public static class FindingsBuilder
         var detail = string.Join("; ", parts) + "." + (adapter is null ? "" : $" Card: {adapter.Text}.");
         var last = gpuEvents.Select(e => e.TimeCreated).Concat(liveDumps.Select(d => d.Dump.Time)).DefaultIfEmpty().Max();
         return new Finding(severity, count > 0 ? $"Graphics driver problems: {count} in this window" : "Graphics driver errors in vendor logs",
-            detail, GpuFix(vendor), last == default ? null : last);
+            detail, GpuFix(vendor), last == default ? null : last, gpuEvents.Select(e => e.TimeCreated).ToList(),
+            liveDumps.Count > 0 ? [GpuEvaluator.LiveDumpsName] : null);
     }
 
     private static Finding? DriverChange(CrashInsight? crashes, List<TriageEvent> gpuEvents, List<LiveDump> liveDumps)

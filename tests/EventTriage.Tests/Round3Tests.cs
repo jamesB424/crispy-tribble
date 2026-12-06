@@ -134,12 +134,27 @@ public class Round3Tests
     }
 
     [Fact]
-    public void Two_restarts_give_two_findings()
+    public void Two_restarts_minutes_apart_are_one_incident()
     {
         var a = new DateTime(2026, 12, 3, 11, 26, 6);
-        var b = new DateTime(2026, 12, 3, 11, 24, 0);
+        var b = new DateTime(2026, 12, 3, 11, 21, 47);
         var result = Analyze(null, null,
             KernelPower41(a), Unexpected6008(a.AddSeconds(7), "11:21:55 AM", "12/3/2026"),
+            KernelPower41(b), Unexpected6008(b.AddSeconds(8), "11:20:25 AM", "12/3/2026"));
+        var f = Assert.Single(result.Findings);
+        Assert.Equal("2 power losses or hard resets at 2026-12-03 11:20 to 11:21 (no blue screen)", f.Title);
+        Assert.Contains("went down 2 times", f.Detail);
+        // The Kernel-Power and EventLog lines are explained by it, not listed again as "other" issues.
+        Assert.All(result.Categories.SelectMany(c => c.Issues), i => Assert.True(PlainSummary.IsCoveredByFinding(result, i)));
+    }
+
+    [Fact]
+    public void Restarts_hours_apart_give_two_findings()
+    {
+        var a = new DateTime(2026, 12, 3, 18, 26, 6);
+        var b = new DateTime(2026, 12, 3, 11, 24, 0);
+        var result = Analyze(null, null,
+            KernelPower41(a), Unexpected6008(a.AddSeconds(7), "6:21:55 PM", "12/3/2026"),
             KernelPower41(b), Unexpected6008(b.AddSeconds(5), "11:20:25 AM", "12/3/2026"));
         Assert.Equal(2, result.Findings.Count(f => f.Title.StartsWith("Power loss")));
     }
@@ -167,9 +182,12 @@ public class Round3Tests
         Assert.Contains("AMD Software", restart.Fix);
         Assert.Contains("PSU", restart.Fix);
 
-        var trouble = Assert.Single(result.Findings, f => f.Title.StartsWith("Graphics driver problems"));
-        Assert.Contains("AMD Radeon RX 7800 XT", trouble.Detail);
+        Assert.Contains("AMD Radeon RX 7800 XT", restart.Detail);
+        // The hang is the restart's cause, so it isn't repeated as its own finding or health card.
+        Assert.DoesNotContain(result.Findings, f => f.Title.StartsWith("Graphics driver problems"));
+        Assert.Single(result.Findings);
         Assert.Contains(result.Health, h => h.Name == "GPU hangs (live dumps)" && h.Status == StatusColor.Amber);
+        Assert.DoesNotContain(PlainSummary.HealthToFix(result), h => h.Name == "GPU hangs (live dumps)");
         Assert.Contains(result.Health, h => h.Name == "GPU driver" && h.Status == StatusColor.Green);
 
         var text = TicketSummaryBuilder.Build(result);

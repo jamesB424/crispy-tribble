@@ -48,7 +48,8 @@ public static class HtmlReportBuilder
         // 2. Health: only what isn't fine, with the fine ones in one line.
         if (result.Health.Count > 0)
         {
-            var bad = result.Health.Where(h => h.Status is StatusColor.Red or StatusColor.Amber).OrderByDescending(h => h.Status).ToList();
+            var bad = PlainSummary.HealthToFix(result);
+            var explained = result.Health.Where(h => h.Status is StatusColor.Red or StatusColor.Amber && PlainSummary.IsCoveredByFinding(result, h)).Select(h => h.Name).ToList();
             var good = result.Health.Where(h => h.Status is StatusColor.Green).Select(h => h.Name).ToList();
             sb.AppendLine("<h2>Health</h2>");
             foreach (var h in bad)
@@ -58,6 +59,8 @@ public static class HtmlReportBuilder
                 if (!string.IsNullOrWhiteSpace(h.Fix)) sb.AppendLine($"<p class=\"fix\"><b>What to do:</b> {H(h.Fix)}</p>");
                 sb.AppendLine("</div>");
             }
+            if (explained.Count > 0)
+                sb.AppendLine($"<p>Explained above: {H(string.Join(", ", explained))}.</p>");
             if (good.Count > 0)
                 sb.AppendLine($"<p class=\"ok\">&#10003; Fine: {H(string.Join(", ", good))}.</p>");
             {

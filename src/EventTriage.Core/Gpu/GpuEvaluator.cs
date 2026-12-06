@@ -43,9 +43,12 @@ public static class GpuEvaluator
         return new HealthCheck(name, StatusColor.Green, a.Text);
     }
 
+    /// <summary>The name of the live dump health check, so findings can say they cover it.</summary>
+    public const string LiveDumpsName = "GPU hangs (live dumps)";
+
     public static HealthCheck LiveDumps(GpuInsight gpu)
     {
-        const string name = "GPU hangs (live dumps)";
+        const string name = LiveDumpsName;
         var graphics = gpu.GraphicsLiveDumps.OrderByDescending(d => d.Dump.Time).ToList();
         if (graphics.Count == 0)
             return new HealthCheck(name, StatusColor.Green, "None in window",
