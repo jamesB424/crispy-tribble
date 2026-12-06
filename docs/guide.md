@@ -97,7 +97,9 @@ testing. For the short version, see the [README](../README.md).
   two events to line up by hand. Graphics trouble in the hour before a restart turns it into "Hard reset right after
   the graphics driver hung", and a graphics driver install shortly before the problems started is called out.
   Hardware errors in the hour before a restart turn it into "Hard reset after hardware errors" with the hardware fix
-  first. Other findings: hardware errors in the window (WHEA by component, memory test failures, disk failure
+  first. Restarts within 15 minutes of each other are one incident and one finding ("2 hard resets at 18:20 to
+  18:21 right after the graphics driver hung"), and a GPU hang that a restart finding already explains doesn't get
+  its own finding or health card. Other findings: hardware errors in the window (WHEA by component, memory test failures, disk failure
   predictions), programs that crash or hang 3+ times, repeated network drops, and slow startups with the apps,
   drivers, services and Group Policy that slowed them, and security agents (Defender for Endpoint, SentinelOne,
   Huntress, CrowdStrike...) that keep crashing, especially next to another antivirus.
@@ -132,7 +134,8 @@ testing. For the short version, see the [README](../README.md).
   black screens Windows recovered from without a blue screen), and a scan of AMD and NVIDIA's own log folders
   (`C:\ProgramData\AMD`, `C:\AMD`, `%LOCALAPPDATA%\AMD`, `C:\ProgramData\NVIDIA`, `C:\ProgramData\NVIDIA Corporation`,
   `%LOCALAPPDATA%\NVIDIA` and `NVIDIA Corporation`, for every user profile) for error lines and crash dumps written
-  in the time window. Shader caches and NVIDIA's telemetry logs are skipped, and lines marked as debug, info or
+  in the time window. Shader caches, NVIDIA's telemetry logs and installer logs (AMD's chipset installer under
+  `C:\AMD\Chipset_Software`, copies of `setupapi.dev.log`) are skipped, and lines marked as debug, info or
   warning (`(D)`, `(W)`, `[INFO]`) don't count as errors. Vendor log formats aren't documented and change between driver
   versions, so this is a keyword scan (error, failed, timeout, TDR, hang...) with the most recent lines shown.
 - **Crash insight**: reads the header of each blue-screen dump in `C:\Windows\Minidump` (and `MEMORY.DMP`) to show

@@ -18,7 +18,7 @@ public static class PlainSummary
     {
         var findings = r.Findings.Count;
         var issues = OtherIssues(r).Count(i => !IsCoveredByFinding(r, i));
-        var health = r.Health.Count(h => h.Status is StatusColor.Red or StatusColor.Amber);
+        var health = HealthToFix(r).Count;
         var parts = new List<string>();
         if (findings > 0) parts.Add(Plural(findings, "problem", "problems") + " with a suggested fix");
         if (health > 0) parts.Add(Plural(health, "health check", "health checks") + " to look at");
@@ -44,7 +44,18 @@ public static class PlainSummary
     /// they're about), so the issue is already explained, with its fix, in the findings.
     /// </summary>
     public static bool IsCoveredByFinding(TriageResult r, IssueSummary i) =>
-        r.Findings.Any(f => f.Time is DateTime t && Math.Abs((t - i.LastSeen).TotalSeconds) < 1);
+        r.Findings.Any(f => f.Time is DateTime t && Same(t, i.LastSeen) || f.EventTimes?.Any(t => Same(t, i.LastSeen)) == true);
+
+    private static bool Same(DateTime a, DateTime b) => Math.Abs((a - b).TotalSeconds) < 1;
+
+    /// <summary>True when a finding already explains this health check (the GPU hang behind a hard reset).</summary>
+    public static bool IsCoveredByFinding(TriageResult r, EventTriage.Core.Health.HealthCheck h) =>
+        r.Findings.Any(f => f.CoversHealth?.Contains(h.Name, StringComparer.OrdinalIgnoreCase) == true);
+
+    /// <summary>Health checks that aren't fine and that no finding explains yet, worst first.</summary>
+    public static IReadOnlyList<EventTriage.Core.Health.HealthCheck> HealthToFix(TriageResult r) =>
+        r.Health.Where(h => h.Status is StatusColor.Red or StatusColor.Amber && !IsCoveredByFinding(r, h))
+            .OrderByDescending(h => h.Status).ToList();
 
     private static string Plural(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
 

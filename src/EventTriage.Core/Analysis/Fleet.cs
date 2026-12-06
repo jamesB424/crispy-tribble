@@ -175,7 +175,7 @@ public static class FleetReport
     public static IReadOnlyList<string> ParseComputerList(string text) =>
         text.Split('\n')
             .Select(line => line.Split('#')[0])
-            .SelectMany(line => line.Split([',', ';', ' ', '\t', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .SelectMany(line => line.Split(new[] { ',', ';', ' ', '\t', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .Select(n => n.TrimStart('\\'))
             .Where(n => n.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
